@@ -11,3 +11,21 @@ local.properties
 *.apk
 *.ap_
 # gradle/wrapper/gradle-wrapper.jar
+
+# Build outputs and signed release bundles (never commit these)
+*.aab
+*.apks
+/app/release/
+/app/debug/
+output-metadata.json
+
+# Signing keys
+*.jks
+*.keystore
+
+# Local Claude Code state (worktrees, local settings)
+/.claude/worktrees/
+/.claude/settings.local.json
+
+# Stray local helper scripts
+/app/src/main/*.sh
