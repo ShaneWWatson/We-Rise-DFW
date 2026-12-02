@@ -47,6 +47,7 @@
     <string name="service_not_found">Service not found</string>
     <string name="no_phone_app">No phone app installed</string>
     <string name="no_browser_app">No browser installed</string>
+    <string name="no_map_app">No map app or browser installed</string>
 
     <string name="footer_brand">© Shane W Watson</string>
 

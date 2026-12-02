@@ -6,6 +6,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.riseup.werisedfw.i18n.TranslationCacheEntry
 import com.riseup.werisedfw.i18n.TranslationDao
 
@@ -35,14 +37,20 @@ class CategoryConverters {
  *  - `services` — cached provider list (seed + online imports).
  *  - `translations` — cached ML Kit translations keyed by `(language, source)`.
  *
- * The schema is intentionally simple; we use [RoomDatabase.Builder.fallbackToDestructiveMigration]
- * so that small structural changes during development don't require hand-written
- * migrations. Production releases should switch to versioned migrations.
+ * ## Schema changes
+ *
+ * Every version bump needs a [Migration] added to [MIGRATIONS]. Upgrades never
+ * wipe the database: a missing migration crashes the app on launch, so the
+ * mistake shows up in testing instead of silently deleting data. Only a
+ * downgrade (installing an older build over a newer one) is destructive.
+ *
+ * The schema is exported to `app/schemas/` on every build. Commit those JSON
+ * files, because they are the record of what each version looked like.
  */
 @Database(
     entities = [Service::class, TranslationCacheEntry::class],
     version = 3,
-    exportSchema = false,
+    exportSchema = true,
 )
 @TypeConverters(CategoryConverters::class)
 abstract class AppDatabase : RoomDatabase() {
@@ -54,6 +62,19 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun translations(): TranslationDao
 
     companion object {
+        /**
+         * Version 2 to 3: no structural change. The version was bumped in the
+         * June 2026 security release while both tables stayed the same.
+         */
+        internal val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Nothing to do: the v2 and v3 schemas are identical.
+            }
+        }
+
+        /** Every upgrade path, oldest first. Add a new entry for each version bump. */
+        internal val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_2_3)
+
         @Volatile
         private var instance: AppDatabase? = null
 
@@ -68,7 +89,13 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 "we_rise.db",
             )
-                .fallbackToDestructiveMigration(true)
+                .addMigrations(*MIGRATIONS)
+                // A downgrade has no migration path. The tables only hold a cache
+                // that is rebuilt from SeedData, so dropping them is acceptable.
+                .fallbackToDestructiveMigrationOnDowngrade(true)
+                // Version 1 only existed under the old com.example package and was
+                // never shipped with this app ID, so there is no schema to migrate from.
+                .fallbackToDestructiveMigrationFrom(true, 1)
                 .build()
                 .also { instance = it }
         }
