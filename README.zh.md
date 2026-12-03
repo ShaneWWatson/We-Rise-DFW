@@ -1,10 +1,9 @@
 # We Rise DFW
 
-> **翻译版本：
-** [English](README.md) · [Español](README.es.md) · [العربية](README.ar.md) · [中文](README.zh.md)
+> **翻译版本：** [English](README.md) · [Español](README.es.md) · [العربية](README.ar.md) · [中文](README.zh.md)
 
-一款面向达拉斯 / 沃思堡（DFW）地区的开源 Android 应用，根据用户当前位置展示附近的**食物**、**衣物**和*
-*庇护所**等服务提供机构。由 **We Rise DFW**（Shane W. Watson）开发，按 MIT
+一款面向达拉斯 / 沃思堡（DFW）地区的开源 Android 应用，根据用户当前位置展示附近的**食物**、**衣物**和**庇护所**
+等服务提供机构。由 **We Rise DFW**（Shane W. Watson）开发，按 MIT
 许可证免费开放——见 [LICENSE](LICENSE)。
 
 ## 立项原因
@@ -51,9 +50,9 @@ Rise DFW 的目标是提供一种快速、低门槛的方式，让他们立刻�
 
 ## 构建与运行
 
-1. 在 Android Studio 中通过 `File → Open` 打开 `WeRiseApp` 文件夹。
+1. 在 Android Studio 中通过 `File → Open` 打开 `We-Rise-DFW` 文件夹。
 2. 当 Android Studio 询问 Gradle wrapper 的设置时，让它使用
-   `gradle/wrapper/gradle-wrapper.properties` 中声明的版本（Gradle 8.4）。如果它提示缺少
+   `gradle/wrapper/gradle-wrapper.properties` 中声明的版本（Gradle 9.6.0）。如果它提示缺少
    `gradle-wrapper.jar`，请运行 **File → Sync Project with Gradle Files**，或在项目根目录的终端中运行一次
    `gradle wrapper`。
 3. 让 Gradle 完成同步。首次同步会下载依赖项，可能耗时几分钟。

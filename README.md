@@ -1,10 +1,13 @@
 # We Rise DFW
 
-> **Translations:
-** [English](README.md) · [Español](README.es.md) · [العربية](README.ar.md) · [中文](README.zh.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Platform: Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84.svg)
+![Language: Kotlin](https://img.shields.io/badge/Kotlin-7F52FF.svg)
 
-An open-source Android app for the Dallas / Fort Worth area that surfaces nearby **food**, **clothing**, and **shelter** providers based on the user's current location. Built by **We Rise DFW
-** (Shane W. Watson) and offered freely under the MIT License — see [LICENSE](LICENSE).
+> **Translations:** [English](README.md) · [Español](README.es.md) · [العربية](README.ar.md) · [中文](README.zh.md)
+
+An open-source Android app for the Dallas / Fort Worth area that surfaces nearby **food**, **clothing**, and **shelter** providers based on the user's current location. Built by
+**We Rise DFW** (Shane W. Watson) and offered freely under the MIT License — see [LICENSE](LICENSE).
 
 ## Why
 
@@ -59,16 +62,15 @@ Rise is meant to be a quick, low-friction way to see what's around them right no
 ## Project layout
 
 ```
-app/src/main/java/com.riseup.werisedfw/
+app/src/main/java/com/riseup/werisedfw/
 ├── MainActivity.kt              // Map + tabs + search buttons
 ├── ServiceDetailActivity.kt     // Per-provider detail screen
 ├── WeRiseApplication.kt         // Application bootstrap
 ├── data/
 │   ├── AppDatabase.kt           // Room database + type converters
-│   ├── Category.kt              // (in Service.kt) the FOOD/CLOTHING/SHELTER enum
 │   ├── DfwBounds.kt             // DFW bounding box
 │   ├── SeedData.kt              // Bundled curated provider list
-│   ├── Service.kt               // Service entity
+│   ├── Service.kt               // Service entity + Category enum (FOOD/CLOTHING/SHELTER)
 │   └── ServiceDao.kt            // Service DAO
 ├── i18n/
 │   ├── Languages.kt             // ML Kit-supported language catalogue
@@ -90,19 +92,57 @@ app/src/main/java/com.riseup.werisedfw/
 
 ## Build & run
 
-1. Open the `WeRiseApp` folder in Android Studio (`File → Open`).
-2. When Android Studio prompts about the Gradle wrapper, let it use the version declared in
-   `gradle/wrapper/gradle-wrapper.properties` (Gradle 8.4). If it complains that
-   `gradle-wrapper.jar` is missing, run **File → Sync Project with Gradle Files**, or in a terminal
-   at the project root run `gradle wrapper` once.
-3. Let Gradle sync. The first sync downloads dependencies; this takes a few minutes.
-4. Run on a device or emulator (Android 7.0+ / API 24+). Optimized for Android 17.
+### Requirements
+
+| Tool | Version |
+| ---- | ------- |
+| [Android Studio](https://developer.android.com/studio) | A recent release that supports Android Gradle Plugin 9.x |
+| JDK | 17 or newer to start Gradle (Android Studio's bundled JDK works) |
+| Android SDK | Platform 37 (Android 17) |
+| Gradle | 9.6.0, via the included wrapper. Don't install it separately |
+
+Gradle runs its own daemon on JDK 26. If that JDK isn't installed, Gradle downloads it
+automatically the first time (see `gradle/gradle-daemon-jvm.properties`).
+
+Library and plugin versions are pinned in `gradle/libs.versions.toml`.
+
+### Android Studio
+
+1. Clone the repository:
+   ```bash
+   git clone https://github.com/ShaneWWatson/We-Rise-DFW.git
+   ```
+2. In Android Studio, choose **File → Open** and select the `We-Rise-DFW` folder.
+3. Let Gradle sync. The first sync downloads dependencies and can take a few minutes.
+4. Pick a device or emulator running Android 7.0+ (API 24+) and press **Run**. Optimized for
+   Android 17.
+
+### Command line
+
+From the project root (use `gradlew.bat` instead of `./gradlew` on Windows):
+
+```bash
+./gradlew assembleDebug          # build a debug APK → app/build/outputs/apk/debug/
+./gradlew installDebug           # build and install on a connected device
+./gradlew test                   # JVM unit tests
+./gradlew lint                   # Android Lint
+./gradlew connectedAndroidTest   # instrumented tests (needs a device or emulator)
+```
+
+If Gradle can't find the Android SDK, create `local.properties` in the project root with
+`sdk.dir=/path/to/Android/sdk`. This file is git-ignored.
+
+### Release builds
+
+`./gradlew bundleRelease` builds a shrunk (R8) Android App Bundle. Signing keys are **not** in this
+repository. Configure your own keystore locally and never commit it, or any `.apk` / `.aab` output.
 
 ## Adding more providers to the bundled list
 
-Edit `app/src/main/java/com.riseup.werisedfw/data/SeedData.kt`. Each entry takes a stable `id`,
+Edit `app/src/main/java/com/riseup/werisedfw/data/SeedData.kt`. Each entry takes a stable `id`,
 `name`, `category`, address, phone, hours, lat/lon, faith-based flag, blurb, and website. Hours
-format is documented in `util/HoursParser.kt`.
+format is documented in `util/HoursParser.kt`. See
+[CONTRIBUTING.md](CONTRIBUTING.md#adding-or-updating-providers) for the checklist.
 
 ## Translation
 
@@ -135,6 +175,10 @@ user's one-shot location to `overpass-api.de`. The location itself is not persis
 - [USER_GUIDE.md](USER_GUIDE.md) — end-user walkthrough (main screen, search flow, settings,
   privacy, troubleshooting).
 - [README.md](README.md) — this file. Developer-facing.
+- [CONTRIBUTING.md](CONTRIBUTING.md) — how to report bugs, set up a dev build, and open a pull
+  request.
+- [SECURITY.md](SECURITY.md) — how to report a vulnerability privately.
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — community standards (Contributor Covenant 2.1).
 - [LICENSE](LICENSE) — MIT license text.
 
 ## License
@@ -147,7 +191,9 @@ software, provided you keep the copyright and license notice intact.
 ## Status
 
 This is a personal open-source project offered **as-is**, with no warranty and no promise of
-support, updates, or bug fixes. Pull requests are welcome but not guaranteed to be merged.
+support, updates, or bug fixes. Pull requests are welcome but not guaranteed to be merged. See
+[CONTRIBUTING.md](CONTRIBUTING.md) before opening one, and report security issues through
+[SECURITY.md](SECURITY.md), not public issues.
 
 ## Acknowledgements
 

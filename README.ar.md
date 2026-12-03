@@ -1,10 +1,9 @@
 # We Rise DFW
 
-> **الترجمات:
-** [English](README.md) · [Español](README.es.md) · [العربية](README.ar.md) · [中文](README.zh.md)
+> **الترجمات:** [English](README.md) · [Español](README.es.md) · [العربية](README.ar.md) · [中文](README.zh.md)
 
-تطبيق Android مفتوح المصدر لمنطقة دالاس / فورت وورث يعرض مزوّدي خدمات **الطعام** و**الملابس** و*
-*المأوى** القريبين بناءً على الموقع الحالي للمستخدم. صُمّم بواسطة **We Rise DFW** ‏(Shane W. Watson)
+تطبيق Android مفتوح المصدر لمنطقة دالاس / فورت وورث يعرض مزوّدي خدمات **الطعام** و**الملابس**
+و**المأوى** القريبين بناءً على الموقع الحالي للمستخدم. صُمّم بواسطة **We Rise DFW** ‏(Shane W. Watson)
 وقُدِّم مجانًا بموجب رخصة MIT — انظر [LICENSE](LICENSE).
 
 ## لماذا
@@ -57,9 +56,9 @@
 
 ## البناء والتشغيل
 
-1. افتح مجلد `WeRiseApp` في Android Studio عبر `File → Open`.
+1. افتح مجلد `We-Rise-DFW` في Android Studio عبر `File → Open`.
 2. عندما يطلب Android Studio إعداد wrapper الخاص بـ Gradle، اسمح له باستخدام النسخة المحدّدة في
-   `gradle/wrapper/gradle-wrapper.properties` (Gradle 8.4). إذا اشتكى من غياب `gradle-wrapper.jar`،
+   `gradle/wrapper/gradle-wrapper.properties` (Gradle 9.6.0). إذا اشتكى من غياب `gradle-wrapper.jar`،
    شغّل **File → Sync Project with Gradle Files**، أو من سطر الأوامر في جذر المشروع شغّل الأمر
    `gradle wrapper` مرة واحدة.
 3. اترك Gradle يكمل المزامنة. التزامن الأول يحمّل التبعيات وقد يستغرق دقائق.
