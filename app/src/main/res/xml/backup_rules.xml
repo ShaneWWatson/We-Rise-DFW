@@ -1,4 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    Auto Backup rules for Android 11 (API 30) and lower.
+    Android 12+ reads data_extraction_rules.xml instead; keep the two in sync.
+
+    The Room database (we_rise.db) is excluded. Its `services` table holds the
+    results of online searches, which are centred on wherever the user was
+    standing, so a backup copy would reveal places they have been. It is only a
+    cache: the app re-seeds it from SeedData on first launch after a restore.
+    The -journal, -wal and -shm files are SQLite side files of the same database.
+-->
 <full-backup-content>
-    <!-- The local services cache may be backed up; nothing else. No location data is ever written. -->
+    <exclude domain="database" path="we_rise.db" />
+    <exclude domain="database" path="we_rise.db-journal" />
+    <exclude domain="database" path="we_rise.db-wal" />
+    <exclude domain="database" path="we_rise.db-shm" />
 </full-backup-content>

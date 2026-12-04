@@ -205,14 +205,26 @@ class ServiceDetailActivity : AppCompatActivity() {
         }
     }
 
-    /** Open the user's default map app at the provider's coordinates. */
+    /**
+     * Open the user's default map app at the provider's coordinates.
+     *
+     * Tries a `geo:` link first. If no map app handles it, falls back to a
+     * web map link. If no browser handles that either (for example on a
+     * locked-down or kiosk device), shows a message instead of crashing.
+     */
     private fun openMap(service: Service) {
         val q = Uri.encode(service.address)
         val geoUri = "geo:${service.latitude},${service.longitude}?q=$q"
         try {
             startActivity(Intent(Intent.ACTION_VIEW, geoUri.toUri()))
+            return
         } catch (_: ActivityNotFoundException) {
+            // No map app; try the web fallback below.
+        }
+        try {
             startActivity(Intent(Intent.ACTION_VIEW, "https://maps.google.com/?q=$q".toUri()))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.no_map_app, Toast.LENGTH_SHORT).show()
         }
     }
 
