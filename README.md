@@ -99,7 +99,7 @@ app/src/main/java/com/riseup/werisedfw/
 | [Android Studio](https://developer.android.com/studio) | A recent release that supports Android Gradle Plugin 9.x |
 | JDK | 17 or newer to start Gradle (Android Studio's bundled JDK works) |
 | Android SDK | Platform 37 (Android 17) |
-| Gradle | 9.6.0, via the included wrapper. Don't install it separately |
+| Gradle | 9.9.4, via the included wrapper. Don't install it separately |
 
 Gradle runs its own daemon on JDK 26. If that JDK isn't installed, Gradle downloads it
 automatically the first time (see `gradle/gradle-daemon-jvm.properties`).

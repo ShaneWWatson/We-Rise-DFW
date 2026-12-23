@@ -67,7 +67,7 @@ fricción de ver qué hay cerca de ellas en este momento.
 
 1. Abre la carpeta `We-Rise-DFW` en Android Studio (`File → Open`).
 2. Cuando Android Studio te pregunte por el wrapper de Gradle, deja que use la versión declarada en
-   `gradle/wrapper/gradle-wrapper.properties` (Gradle 9.6.0). Si se queja porque falta
+   `gradle/wrapper/gradle-wrapper.properties` (Gradle 9.9.4). Si se queja porque falta
    `gradle-wrapper.jar`, ejecuta **File → Sync Project with Gradle Files**, o en una terminal en la
    raíz del proyecto ejecuta `gradle wrapper` una vez.
 3. Deja que Gradle sincronice. La primera sincronización descarga las dependencias; tarda unos

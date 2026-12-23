@@ -52,7 +52,7 @@ Rise DFW 的目标是提供一种快速、低门槛的方式，让他们立刻�
 
 1. 在 Android Studio 中通过 `File → Open` 打开 `We-Rise-DFW` 文件夹。
 2. 当 Android Studio 询问 Gradle wrapper 的设置时，让它使用
-   `gradle/wrapper/gradle-wrapper.properties` 中声明的版本（Gradle 9.6.0）。如果它提示缺少
+   `gradle/wrapper/gradle-wrapper.properties` 中声明的版本（Gradle 9.9.4）。如果它提示缺少
    `gradle-wrapper.jar`，请运行 **File → Sync Project with Gradle Files**，或在项目根目录的终端中运行一次
    `gradle wrapper`。
 3. 让 Gradle 完成同步。首次同步会下载依赖项，可能耗时几分钟。

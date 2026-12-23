@@ -70,6 +70,13 @@ dependencies {
 	implementation(libs.mlkit.translate)
 	implementation(libs.play.services.tasks)
 
+	// Patch known vulnerabilities in transitive okhttp 3.0.0 / okio 1.6.0 pulled by mlkit:translate
+	constraints {
+		implementation(libs.okhttp) {
+			because("Upgrade vulnerable transitive okhttp 3.0.0 and okio 1.6.0 pulled by com.google.mlkit:translate")
+		}
+	}
+
 	testImplementation(libs.junit)
 	androidTestImplementation(libs.androidx.junit)
 	androidTestImplementation(libs.androidx.espresso.core)
