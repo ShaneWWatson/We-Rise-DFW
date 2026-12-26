@@ -71,13 +71,44 @@ dependencies {
 	implementation(libs.play.services.tasks)
 
 	// Patch known vulnerabilities in transitive okhttp 3.0.0 / okio 1.6.0 pulled by mlkit:translate
+	// and transitive Guava pulled by room-compiler in KSP processor classpaths
 	constraints {
 		implementation(libs.okhttp) {
 			because("Upgrade vulnerable transitive okhttp 3.0.0 and okio 1.6.0 pulled by com.google.mlkit:translate")
+		}
+		ksp("com.google.guava:guava:33.8.0-jre") {
+			because("Fix CVE-2026-102554 in transitive Guava pulled by androidx.room:room-compiler")
 		}
 	}
 
 	testImplementation(libs.junit)
 	androidTestImplementation(libs.androidx.junit)
 	androidTestImplementation(libs.androidx.espresso.core)
+}
+
+// Patch known vulnerabilities in transitive dependencies of the internal Android Lint tool classpath
+configurations.matching { it.name == "androidLintTool" }.configureEach {
+	resolutionStrategy.eachDependency {
+		when ("${requested.group}:${requested.name}") {
+			"org.bouncycastle:bcprov-jdk18on",
+			"org.bouncycastle:bcpkix-jdk18on",
+			"org.bouncycastle:bcutil-jdk18on" -> {
+				useVersion("1.87")
+				because("Fix CVE-2026-8763, CVE-2026-12860, CVE-2026-13506, and CVE-2026-5588 in Bouncy Castle")
+			}
+			"com.google.guava:guava" -> {
+				useVersion("33.8.0-jre")
+				because("Fix CVE-2026-102554 in transitive Guava")
+			}
+			"org.apache.commons:commons-lang3" -> {
+				useVersion("3.22.0")
+				because("Fix CVE-2025-48924 in transitive commons-lang3")
+			}
+			"org.apache.httpcomponents:httpclient",
+			"org.apache.httpcomponents:httpmime" -> {
+				useVersion("4.5.14")
+				because("Fix CVE-2020-13956 in transitive Apache HttpClient")
+			}
+		}
+	}
 }
