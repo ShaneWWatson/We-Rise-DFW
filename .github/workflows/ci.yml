@@ -34,7 +34,7 @@ jobs:
 
       - name: Upload Android Lint report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lint-results-debug
           path: app/build/reports/lint-results-debug.html
