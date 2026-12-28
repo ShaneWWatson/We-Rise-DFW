@@ -2,6 +2,8 @@
 buildscript {
     dependencies {
         constraints {
+            // Versions are declared inline here because Gradle Kotlin DSL does not expose the
+            // version catalog (`libs`) inside `buildscript {}`; app-module versions live in gradle/libs.versions.toml.
             // Patch known vulnerabilities in transitive buildscript dependencies pulled by AGP
             classpath("org.bouncycastle:bcprov-jdk18on:1.87") {
                 because("Fix CVE-2026-8763, CVE-2026-12860, and CVE-2026-13506 in transitive Bouncy Castle")

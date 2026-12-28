@@ -18,7 +18,7 @@
         app:defaultValue="true" />
 
     <!-- Language list is populated programmatically in PreferencesActivity
-         from Languages.kt (140+ entries). -->
+         from Languages.kt (59 entries). -->
     <ListPreference
         app:key="@string/pref_language_key"
         app:title="@string/language_label"

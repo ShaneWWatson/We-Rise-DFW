@@ -9,10 +9,16 @@
     <string name="search">Search</string>
     <string name="online_search">Find more online</string>
     <string name="online_search_progress">Searching OpenStreetMap…</string>
-    <string name="online_search_added">Added %d new providers from OpenStreetMap.</string>
+    <plurals name="online_search_added">
+        <item quantity="one">Added %d new provider from OpenStreetMap.</item>
+        <item quantity="other">Added %d new providers from OpenStreetMap.</item>
+    </plurals>
     <string name="online_search_none">No additional providers found nearby.</string>
     <string name="online_search_failed">Online search failed. Check your connection and try again.</string>
+    <string name="online_search_rate_limited">OpenStreetMap is busy right now. Please wait a minute and try again.</string>
     <string name="settings_title">Settings</string>
+    <string name="navigate_up">Navigate up</string>
+    <string name="map_content_description">Map of Dallas / Fort Worth providers</string>
 
     <string name="radius_label">Radius (miles)</string>
     <string name="include_faith_based">Include faith-based services</string>
@@ -20,15 +26,21 @@
 
     <string name="permission_required_title">Location needed</string>
     <string name="permission_required_message">We Rise DFW needs your location only at the moment you tap Search. It is never saved or sent off the device.</string>
+    <string name="permission_permanently_denied_message">Location access is disabled. Open app Settings to allow location while using the app.</string>
+    <string name="permission_settings">Open settings</string>
     <string name="grant">Grant</string>
     <string name="cancel">Cancel</string>
 
     <string name="out_of_range">OUT OF RANGE — Searches are limited to the Dallas / Fort Worth area.</string>
+    <string name="prompt_tap_search">Tap Search to find providers near you.</string>
     <string name="no_results">No services found in this radius. Try expanding it in Settings.</string>
     <string name="searching">Searching…</string>
 
     <string name="open_now">Open now</string>
     <string name="closed">Closed</string>
+    <string name="hours_unknown">Hours unknown</string>
+    <string name="hours_unknown_detail">Hours not listed — call ahead</string>
+    <string name="service_meta_format">%1$.1f mi · %2$s</string>
     <string name="faith_based_label">Faith-based</string>
 
     <string name="label_hours">HOURS</string>
@@ -48,6 +60,8 @@
     <string name="no_phone_app">No phone app installed</string>
     <string name="no_browser_app">No browser installed</string>
     <string name="no_map_app">No map app or browser installed</string>
+    <string name="invalid_website_url">This provider\'s website link is invalid.</string>
+    <string name="invalid_phone_number">This provider\'s phone number is invalid.</string>
 
     <string name="footer_brand">© Shane W Watson</string>
 

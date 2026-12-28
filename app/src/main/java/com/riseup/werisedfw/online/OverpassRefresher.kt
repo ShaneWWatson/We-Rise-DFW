@@ -1,55 +1,87 @@
 package com.riseup.werisedfw.online
 
+import com.riseup.werisedfw.AppConstants
 import com.riseup.werisedfw.data.Category
+import com.riseup.werisedfw.data.DfwBounds
 import com.riseup.werisedfw.data.Service
+import com.riseup.werisedfw.util.UrlValidator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
-import kotlin.math.cos
+import java.util.Locale
+import kotlin.coroutines.coroutineContext
+
+/** Reason why an Overpass API refresh did not succeed. */
+enum class OverpassFailureReason {
+    NETWORK_ERROR,
+    RATE_LIMITED,
+    SERVER_ERROR,
+    INVALID_RESPONSE,
+}
+
+/** Result of querying the OpenStreetMap Overpass API. */
+sealed interface OverpassResult {
+    data class Success(val services: List<Service>) : OverpassResult
+    data class Failure(val reason: OverpassFailureReason) : OverpassResult
+}
+
+/** Pure-Kotlin representation of an OSM element parsed from an Overpass JSON response. */
+internal data class OverpassElement(
+    val type: String,
+    val id: Long,
+    val lat: Double,
+    val lon: Double,
+    val tags: Map<String, String>,
+)
 
 /**
- * Online search for nearby food, clothing, and shelter providers using the
- * OpenStreetMap Overpass API.
+ * Online search for food, clothing, and shelter providers across the fixed
+ * Dallas / Fort Worth bounding box using the OpenStreetMap Overpass API.
  *
+ * Privacy:
+ * - Queries the fixed [DfwBounds] rectangle rather than a box centered on the
+ *   user's coordinates, so no user location leaves the device.
  * - Free, no API key, no account.
- * - The only data sent off-device is a bounding box derived from the user's
- *   one-shot location. The location itself is never persisted.
- * - Results are mapped to [Service] objects and returned to the caller; the
- *   caller is responsible for caching them in the local database.
- *
- * The Overpass server is a public community resource; we set a polite
- * `User-Agent` and keep the query tight to avoid abuse.
+ * - Uses a polite versioned `User-Agent` and caps response size.
  */
 object OverpassRefresher {
 
     private const val OVERPASS_ENDPOINT = "https://overpass-api.de/api/interpreter"
-    private const val USER_AGENT = "WeRiseDFW/1.0 (We Rise DFW)"
     private const val REQUEST_TIMEOUT_MS = 20_000
+    private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+
+    private val OSM_DAY_ORDER = listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
+    private val OSM_TO_APP_DAY = mapOf(
+        "mo" to "MON",
+        "tu" to "TUE",
+        "we" to "WED",
+        "th" to "THU",
+        "fr" to "FRI",
+        "sa" to "SAT",
+        "su" to "SUN",
+    )
+    private val TIME_RANGE_REGEX = Regex("""^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$""")
 
     /**
-     * Query Overpass for service POIs near ([lat], [lon]) within [radiusMiles].
-     *
-     * @param lat WGS-84 latitude of the search origin.
-     * @param lon WGS-84 longitude of the search origin.
-     * @param radiusMiles Search radius in miles.
-     * @return Matched [Service] entries, or an empty list on any error
-     *   (network failure, timeout, parse error, etc.).
+     * Queries Overpass for service POIs inside the fixed [DfwBounds] area.
      */
-    suspend fun search(
-        lat: Double,
-        lon: Double,
-        radiusMiles: Int,
-    ): List<Service> = withContext(Dispatchers.IO) {
-        val (south, west, north, east) = boundingBox(lat, lon, radiusMiles)
-        val query = buildOverpassQuery(south, west, north, east)
-        val responseBody = postOverpass(query) ?: return@withContext emptyList()
-        parseOverpassResponse(responseBody)
+    suspend fun searchDfw(): OverpassResult = withContext(Dispatchers.IO) {
+        val query = buildOverpassQuery()
+        val body = when (val response = postOverpass(query)) {
+            is HttpOutcome.Body -> response.text
+            is HttpOutcome.Error -> return@withContext OverpassResult.Failure(response.reason)
+        }
+        val parsed = parseOverpassResponse(body)
+            ?: return@withContext OverpassResult.Failure(OverpassFailureReason.INVALID_RESPONSE)
+        OverpassResult.Success(parsed)
     }
 
     // -----------------------------------------------------------------------
@@ -57,24 +89,22 @@ object OverpassRefresher {
     // -----------------------------------------------------------------------
 
     /**
-     * Builds an Overpass QL query that pulls every node tagged with one of the
-     * service categories we care about, inside the supplied bounding box.
+     * Builds an Overpass QL query covering nodes, ways, and relations tagged
+     * with relevant social-facility or shelter tags inside [DfwBounds].
      */
-    private fun buildOverpassQuery(
-        south: Double, west: Double, north: Double, east: Double
-    ): String {
-        val bbox = "$south,$west,$north,$east"
+    internal fun buildOverpassQuery(): String {
+        val bbox = "${DfwBounds.SOUTH},${DfwBounds.WEST},${DfwBounds.NORTH},${DfwBounds.EAST}"
         return """
             [out:json][timeout:15];
             (
-              node["social_facility"="food_bank"]($bbox);
-              node["social_facility"="soup_kitchen"]($bbox);
-              node["social_facility"="clothing_bank"]($bbox);
-              node["social_facility"="shelter"]($bbox);
-              node["amenity"="social_facility"]["social_facility"~"food|cloth|shelter"]($bbox);
-              node["amenity"="shelter"]["shelter_type"~"homeless|emergency"]($bbox);
+              nwr["social_facility"="food_bank"]($bbox);
+              nwr["social_facility"="soup_kitchen"]($bbox);
+              nwr["social_facility"="clothing_bank"]($bbox);
+              nwr["social_facility"="shelter"]($bbox);
+              nwr["amenity"="social_facility"]["social_facility"~"food|cloth|shelter"]($bbox);
+              nwr["amenity"="shelter"]["shelter_type"~"homeless|emergency"]($bbox);
             );
-            out body 200;
+            out center 250;
         """.trimIndent()
     }
 
@@ -82,11 +112,16 @@ object OverpassRefresher {
     // Networking
     // -----------------------------------------------------------------------
 
+    private sealed interface HttpOutcome {
+        data class Body(val text: String) : HttpOutcome
+        data class Error(val reason: OverpassFailureReason) : HttpOutcome
+    }
+
     /**
-     * POSTs [query] to the Overpass endpoint and returns the raw response body,
-     * or `null` on any network or HTTP error.
+     * POSTs [query] to the Overpass endpoint with a hard byte cap and disconnects
+     * immediately if the calling coroutine is cancelled.
      */
-    private fun postOverpass(query: String): String? {
+    private suspend fun postOverpass(query: String): HttpOutcome {
         val url = URI(OVERPASS_ENDPOINT).toURL()
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -94,90 +129,150 @@ object OverpassRefresher {
             readTimeout = REQUEST_TIMEOUT_MS
             doOutput = true
             setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-            setRequestProperty("User-Agent", USER_AGENT)
+            setRequestProperty("User-Agent", AppConstants.USER_AGENT)
+        }
+        val completionHandle = coroutineContext.job.invokeOnCompletion { cause ->
+            if (cause != null) runCatching { conn.disconnect() }
         }
         return try {
             conn.outputStream.use { os ->
-                os.write(
-                    ("data=" + URLEncoder.encode(
-                        query,
-                        StandardCharsets.UTF_8.name()
-                    )).toByteArray()
-                )
+                val encoded = "data=" + URLEncoder.encode(query, StandardCharsets.UTF_8.name())
+                os.write(encoded.toByteArray(StandardCharsets.UTF_8))
             }
-            if (conn.responseCode !in (200..299)) return null
-            BufferedReader(
-                InputStreamReader(
-                    conn.inputStream,
-                    StandardCharsets.UTF_8
-                )
-            ).use { it.readText() }
-        } catch (_: Throwable) {
-            null
+            val code = conn.responseCode
+            when {
+                code == 429 -> HttpOutcome.Error(OverpassFailureReason.RATE_LIMITED)
+                code in 500..599 -> HttpOutcome.Error(OverpassFailureReason.SERVER_ERROR)
+                code !in 200..299 -> HttpOutcome.Error(OverpassFailureReason.NETWORK_ERROR)
+                else -> readBoundedBody(conn)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: IOException) {
+            HttpOutcome.Error(OverpassFailureReason.NETWORK_ERROR)
+        } catch (_: SecurityException) {
+            HttpOutcome.Error(OverpassFailureReason.NETWORK_ERROR)
         } finally {
+            completionHandle.dispose()
             runCatching { conn.disconnect() }
         }
+    }
+
+    private fun readBoundedBody(conn: HttpURLConnection): HttpOutcome {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8 * 1024)
+        conn.inputStream.use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read == -1) break
+                if (out.size() + read > MAX_RESPONSE_BYTES) {
+                    return HttpOutcome.Error(OverpassFailureReason.INVALID_RESPONSE)
+                }
+                out.write(buffer, 0, read)
+            }
+        }
+        return HttpOutcome.Body(out.toString(StandardCharsets.UTF_8.name()))
     }
 
     // -----------------------------------------------------------------------
     // Response parsing
     // -----------------------------------------------------------------------
 
-    /** Convert an Overpass JSON response into our domain [Service] list. */
-    private fun parseOverpassResponse(body: String): List<Service> {
-        val root = runCatching { JSONObject(body) }.getOrNull() ?: return emptyList()
-        val elements = root.optJSONArray("elements") ?: return emptyList()
+    /**
+     * Converts an Overpass JSON response into a list of [Service] entries.
+     * Returns `null` if [body] is not valid Overpass JSON.
+     */
+    internal fun parseOverpassResponse(body: String): List<Service>? {
+        val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        val elements = root.optJSONArray("elements") ?: return null
         val out = ArrayList<Service>(elements.length())
 
         for (i in 0 until elements.length()) {
             val el = elements.optJSONObject(i) ?: continue
-            val service = elementToService(el) ?: continue
+            val element = parseJsonElement(el) ?: continue
+            val service = elementToService(element) ?: continue
             out += service
         }
         return out
     }
 
-    /**
-     * Converts a single Overpass element object into a [Service], or returns
-     * `null` if the element lacks the required fields (id, coordinates, category).
-     */
-    private fun elementToService(el: JSONObject): Service? {
-        val id = el.optLong("id", -1L).takeIf { it >= 0 } ?: return null
-        val lat = el.optDouble("lat", Double.NaN).takeIf { !it.isNaN() } ?: return null
-        val lon = el.optDouble("lon", Double.NaN).takeIf { !it.isNaN() } ?: return null
-        val tags = el.optJSONObject("tags") ?: return null
+    private fun parseJsonElement(el: JSONObject): OverpassElement? {
+        val type = el.optString("type").trim().lowercase(Locale.ROOT).ifEmpty { "node" }
+        val id = el.optLong("id", -1L).takeIf { it >= 0L } ?: return null
+        val (lat, lon) = if (type == "node") {
+            el.optDouble("lat", Double.NaN) to el.optDouble("lon", Double.NaN)
+        } else {
+            val center = el.optJSONObject("center") ?: return null
+            center.optDouble("lat", Double.NaN) to center.optDouble("lon", Double.NaN)
+        }
+        val tagsObj = el.optJSONObject("tags") ?: return null
+        val tags = LinkedHashMap<String, String>()
+        val keys = tagsObj.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            if (!tagsObj.isNull(key)) {
+                tags[key] = tagsObj.optString(key)
+            }
+        }
+        return OverpassElement(
+            type = type,
+            id = id,
+            lat = lat,
+            lon = lon,
+            tags = tags,
+        )
+    }
 
-        val category = inferCategory(tags) ?: return null
-        val name = tags.optString("name").ifBlank { "Unnamed ${category.displayLabel()}" }
-        val address = composeAddress(tags)
-        val phone =
-            tags.optString("phone").ifBlank { tags.optString("contact:phone") }.ifBlank { null }
-        val website =
-            tags.optString("website").ifBlank { tags.optString("contact:website") }.ifBlank { null }
-        val hours = normalizeOpeningHours(tags.optString("opening_hours"))
-        val faithBased = looksFaithBased(tags)
+    /**
+     * Converts a parsed [OverpassElement] into a [Service], or returns `null` if
+     * it lacks valid coordinates within [DfwBounds] or a matching category.
+     */
+    internal fun elementToService(el: OverpassElement): Service? {
+        if (el.id < 0L) return null
+        if (!el.lat.isFinite() || !el.lon.isFinite()) return null
+        if (!DfwBounds.contains(el.lat, el.lon)) return null
+
+        val category = inferCategory(el.tags) ?: return null
+        val name = el.tags["name"]?.trim().orEmpty().ifBlank { "Unnamed ${category.displayLabel()}" }
+        val address = composeAddress(el.tags)
+        val phone = el.tags["phone"]?.trim().orEmpty()
+            .ifBlank { el.tags["contact:phone"]?.trim().orEmpty() }
+            .ifBlank { null }
+        val rawWebsite = el.tags["website"]?.trim().orEmpty()
+            .ifBlank { el.tags["contact:website"]?.trim().orEmpty() }
+            .ifBlank { null }
+        val website = UrlValidator.normalizeWebUrl(rawWebsite)
+        val hours = normalizeOpeningHours(el.tags["opening_hours"].orEmpty())
+        val faithBased = looksFaithBased(el.tags)
+
+        val normalizedType = el.type.trim().lowercase(Locale.ROOT)
+        val serviceId = if (normalizedType == "node") {
+            "osm_${el.id}"
+        } else {
+            "osm_${normalizedType}_${el.id}"
+        }
 
         return Service(
-            id = "osm_$id",
+            id = serviceId,
             name = name,
             category = category,
             address = address,
             phone = phone,
             hours = hours,
-            latitude = lat,
-            longitude = lon,
+            latitude = el.lat,
+            longitude = el.lon,
             faithBased = faithBased,
-            blurb = buildBlurb(tags, category),
+            blurb = buildBlurb(el.tags, category),
             website = website,
-            source = "overpass"
+            source = AppConstants.SOURCE_OVERPASS,
         )
     }
 
     /** Map OSM tags to our [Category] enum. */
-    private fun inferCategory(tags: JSONObject): Category? {
-        val social = tags.optString("social_facility").lowercase()
-        val amenity = tags.optString("amenity").lowercase()
-        val shelterType = tags.optString("shelter_type").lowercase()
+    internal fun inferCategory(tags: Map<String, String>): Category? {
+        val social = tags["social_facility"]?.lowercase(Locale.ROOT).orEmpty()
+        val amenity = tags["amenity"]?.lowercase(Locale.ROOT).orEmpty()
+        val shelterType = tags["shelter_type"]?.lowercase(Locale.ROOT).orEmpty()
         return when {
             social.contains("food") || social == "soup_kitchen" -> Category.FOOD
             social.contains("cloth") -> Category.CLOTHING
@@ -187,52 +282,112 @@ object OverpassRefresher {
     }
 
     /** Assembles a human-readable address string from OSM `addr:*` tags. */
-    private fun composeAddress(tags: JSONObject): String {
-        val parts = listOf(
-            tags.optString("addr:housenumber"),
-            tags.optString("addr:street"),
-            tags.optString("addr:city"),
-            tags.optString("addr:state"),
-            tags.optString("addr:postcode"),
-        ).filter { it.isNotBlank() }
+    internal fun composeAddress(tags: Map<String, String>): String {
+        val houseNumber = tags["addr:housenumber"]?.trim().orEmpty()
+        val street = tags["addr:street"]?.trim().orEmpty()
+        val city = tags["addr:city"]?.trim().orEmpty()
+        val state = tags["addr:state"]?.trim().orEmpty()
+        val postcode = tags["addr:postcode"]?.trim().orEmpty()
 
-        if (parts.isEmpty()) return "Address not listed — call first"
-        // "123 Main St, Dallas, TX 75201"
-        val streetPart = listOfNotNull(parts.getOrNull(0), parts.getOrNull(1)).joinToString(" ")
-        val tail = parts.drop(2).joinToString(", ")
-        return if (tail.isBlank()) streetPart else "$streetPart, $tail"
+        val streetLine = listOf(houseNumber, street).filter { it.isNotBlank() }.joinToString(" ")
+        val stateZip = listOf(state, postcode).filter { it.isNotBlank() }.joinToString(" ")
+        val parts = listOf(streetLine, city, stateZip).filter { it.isNotBlank() }
+
+        return if (parts.isEmpty()) "Address not listed — call first" else parts.joinToString(", ")
     }
 
-    /** Best-effort conversion of the OSM `opening_hours` tag into our format. */
-    private fun normalizeOpeningHours(raw: String): String {
-        if (raw.isBlank()) return ""
-        // OSM's opening_hours is its own grammar; we recognise a couple of common cases
-        // and fall through to "ALL 00:00-23:59" otherwise so the open/closed indicator
-        // doesn't mislead the user.
-        return when {
-            raw.equals("24/7", ignoreCase = true) -> "ALL 00:00-23:59"
-            raw.contains("Mo-Fr", ignoreCase = true) -> {
-                val match = Regex("""(\d{2}:\d{2})-(\d{2}:\d{2})""").find(raw)
-                if (match != null) {
-                    val (start, end) = match.destructured
-                    "MON $start-$end; TUE $start-$end; WED $start-$end; THU $start-$end; FRI $start-$end"
-                } else {
-                    "ALL 00:00-23:59"
+    /**
+     * Conservative conversion of OSM `opening_hours` into our compact format.
+     *
+     * Never defaults unrecognized values to 24/7; returns `""` instead so the UI
+     * clearly displays hours as unknown rather than misleading users.
+     */
+    internal fun normalizeOpeningHours(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        if (trimmed.equals("24/7", ignoreCase = true)) return "ALL 00:00-23:59"
+
+        val segments = trimmed.split(";").map { it.trim() }.filter { it.isNotEmpty() }
+        if (segments.isEmpty()) return ""
+
+        val outputTokens = mutableListOf<String>()
+        for (segment in segments) {
+            val spaceIdx = segment.indexOf(' ')
+            if (spaceIdx <= 0) return ""
+            val dayPart = segment.substring(0, spaceIdx).trim()
+            val timePart = segment.substring(spaceIdx + 1).trim()
+
+            val days = parseOsmDays(dayPart) ?: return ""
+            val formattedTimes = parseOsmTimes(timePart) ?: return ""
+            for (day in days) {
+                outputTokens += "$day $formattedTimes"
+            }
+        }
+        return outputTokens.joinToString("; ")
+    }
+
+    private fun parseOsmDays(raw: String): List<String>? {
+        val parts = raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return null
+
+        val result = mutableListOf<String>()
+        for (part in parts) {
+            val dash = part.indexOf('-')
+            if (dash < 0) {
+                val mapped = OSM_TO_APP_DAY[part.lowercase(Locale.ROOT)] ?: return null
+                result += mapped
+            } else {
+                if (dash == 0 || dash != part.lastIndexOf('-')) return null
+                val startKey = part.substring(0, dash).lowercase(Locale.ROOT)
+                val endKey = part.substring(dash + 1).lowercase(Locale.ROOT)
+                val startIdx = OSM_DAY_ORDER.indexOfFirst { it.equals(startKey, ignoreCase = true) }
+                val endIdx = OSM_DAY_ORDER.indexOfFirst { it.equals(endKey, ignoreCase = true) }
+                if (startIdx < 0 || endIdx < 0) return null
+
+                var idx = startIdx
+                while (true) {
+                    val key = OSM_DAY_ORDER[idx].lowercase(Locale.ROOT)
+                    result += OSM_TO_APP_DAY.getValue(key)
+                    if (idx == endIdx) break
+                    idx = (idx + 1) % OSM_DAY_ORDER.size
                 }
             }
-
-            else -> "ALL 00:00-23:59"
         }
+        return result
     }
+
+    private fun parseOsmTimes(raw: String): String? {
+        if (raw.equals("off", ignoreCase = true) || raw.equals("closed", ignoreCase = true)) {
+            return "CLOSED"
+        }
+        val parts = raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return null
+
+        val normalized = mutableListOf<String>()
+        for (part in parts) {
+            val match = TIME_RANGE_REGEX.matchEntire(part) ?: return null
+            val (sh, sm, eh, em) = match.destructured
+            val startH = sh.toIntOrNull() ?: return null
+            val startM = sm.toIntOrNull() ?: return null
+            val endH = eh.toIntOrNull() ?: return null
+            val endM = em.toIntOrNull() ?: return null
+            if (!isValidClockTime(startH, startM) || !isValidClockTime(endH, endM)) return null
+            normalized += String.format(Locale.US, "%02d:%02d-%02d:%02d", startH, startM, endH, endM)
+        }
+        return normalized.joinToString(",")
+    }
+
+    private fun isValidClockTime(hour: Int, minute: Int): Boolean =
+        (hour == 24 && minute == 0) || (hour in 0..23 && minute in 0..59)
 
     /**
      * Heuristically determines whether a provider is faith-based by checking the
      * `religion` tag and looking for religious keywords in `operator` and `name`.
      */
-    private fun looksFaithBased(tags: JSONObject): Boolean {
-        val religion = tags.optString("religion")
-        val operator = tags.optString("operator").lowercase()
-        val name = tags.optString("name").lowercase()
+    internal fun looksFaithBased(tags: Map<String, String>): Boolean {
+        val religion = tags["religion"].orEmpty()
+        val operator = tags["operator"]?.lowercase(Locale.ROOT).orEmpty()
+        val name = tags["name"]?.lowercase(Locale.ROOT).orEmpty()
         if (religion.isNotBlank()) return true
         val religiousTokens = listOf(
             "church", "ministries", "ministry", "catholic", "baptist",
@@ -243,44 +398,11 @@ object OverpassRefresher {
     }
 
     /** Returns the OSM `description` tag, or a generic fallback blurb for the given [category]. */
-    private fun buildBlurb(tags: JSONObject, category: Category): String {
-        val description = tags.optString("description")
+    internal fun buildBlurb(tags: Map<String, String>, category: Category): String {
+        val description = tags["description"]?.trim().orEmpty()
         if (description.isNotBlank()) return description
-        return "Listed on OpenStreetMap as a ${category.displayLabel().lowercase()} service. " +
-                "Hours and details may be incomplete; call ahead to confirm."
-    }
-
-    // -----------------------------------------------------------------------
-    // Geometry
-    // -----------------------------------------------------------------------
-
-    private data class BoundingBox(
-        val south: Double,
-        val west: Double,
-        val north: Double,
-        val east: Double
-    )
-
-    /**
-     * Converts a centre point and radius into a [BoundingBox].
-     *
-     * Uses a flat-earth approximation: 1° latitude ≈ 69 miles, longitude scaled
-     * by cos(lat). Accurate enough for searches up to ~25 miles.
-     *
-     * @param lat WGS-84 latitude of the centre point.
-     * @param lon WGS-84 longitude of the centre point.
-     * @param radiusMiles Desired radius in miles.
-     * @return A [BoundingBox] that fully encloses the circle.
-     */
-    private fun boundingBox(lat: Double, lon: Double, radiusMiles: Int): BoundingBox {
-        val deltaLat = radiusMiles / 69.0
-        val deltaLon = radiusMiles / (69.0 * cos(Math.toRadians(lat)).coerceAtLeast(0.01))
-        return BoundingBox(
-            south = lat - deltaLat,
-            west = lon - deltaLon,
-            north = lat + deltaLat,
-            east = lon + deltaLon
-        )
+        return "Listed on OpenStreetMap as a ${category.displayLabel().lowercase(Locale.ROOT)} service. " +
+            "Hours and details may be incomplete; call ahead to confirm."
     }
 }
 
@@ -290,4 +412,3 @@ private fun Category.displayLabel(): String = when (this) {
     Category.CLOTHING -> "Clothing"
     Category.SHELTER -> "Shelter"
 }
-

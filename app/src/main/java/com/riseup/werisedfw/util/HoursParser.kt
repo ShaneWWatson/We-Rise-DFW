@@ -1,6 +1,14 @@
 package com.riseup.werisedfw.util
 
 import java.util.Calendar
+import java.util.TimeZone
+
+/** Open/closed status derived from a provider's encoded opening-hours schedule. */
+enum class OpenStatus {
+    OPEN,
+    CLOSED,
+    UNKNOWN,
+}
 
 /**
  * Parser and formatter for the app's compact opening-hours format.
@@ -9,70 +17,115 @@ import java.util.Calendar
  *  - One token per day, separated by `;`.
  *  - Day prefix is one of `MON TUE WED THU FRI SAT SUN`, or `ALL` for every day.
  *  - Times are 24-hour `HH:MM-HH:MM`. Multiple ranges per day are comma-separated.
- *  - Days with no entry are treated as closed.
+ *  - Days with no entry in a valid schedule are treated as closed.
+ *  - Blank or unparseable schedules return [OpenStatus.UNKNOWN].
  *
  * Examples:
  * ```
  * "MON 09:00-17:00; TUE 09:00-17:00; WED CLOSED"
  * "MON 06:00-10:00,17:00-19:00"
+ * "ALL 22:00-06:00"      // overnight span
  * "ALL 00:00-23:59"      // 24/7
  * ```
  */
 object HoursParser {
 
     private val DAYS = listOf("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
+    private val DAYS_SET = DAYS.toSet()
+    private val DAYS_IN_DISPLAY_ORDER = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
+    private val DISPLAY_LABELS = mapOf(
+        "MON" to "Mon",
+        "TUE" to "Tue",
+        "WED" to "Wed",
+        "THU" to "Thu",
+        "FRI" to "Fri",
+        "SAT" to "Sat",
+        "SUN" to "Sun",
+    )
+    private val DFW_TIME_ZONE: TimeZone = TimeZone.getTimeZone("America/Chicago")
+
+    /** Returns a [Calendar] representing the current wall-clock time in Dallas / Fort Worth. */
+    fun defaultCalendar(): Calendar = Calendar.getInstance(DFW_TIME_ZONE)
+
+    /**
+     * Returns whether the schedule says the provider is [OpenStatus.OPEN],
+     * [OpenStatus.CLOSED], or [OpenStatus.UNKNOWN] at [calendar]'s wall-clock time.
+     */
+    fun statusAt(hoursString: String, calendar: Calendar = defaultCalendar()): OpenStatus {
+        if (hoursString.isBlank()) return OpenStatus.UNKNOWN
+
+        val parsedTokens = tokenize(hoursString).mapNotNull { token ->
+            val (key, ranges) = splitDayAndRanges(token) ?: return@mapNotNull null
+            if (key != "ALL" && key !in DAYS_SET) return@mapNotNull null
+            if (!isValidRanges(ranges)) return@mapNotNull null
+            key to ranges
+        }
+        if (parsedTokens.isEmpty()) return OpenStatus.UNKNOWN
+
+        val dayKey = DAYS[calendar[Calendar.DAY_OF_WEEK] - 1]
+        val nowMinutes = (calendar.get(Calendar.HOUR_OF_DAY) * 60) + calendar.get(Calendar.MINUTE)
+
+        for ((key, ranges) in parsedTokens) {
+            if (!appliesToDay(key, dayKey)) continue
+            if (ranges.equals("CLOSED", ignoreCase = true)) return OpenStatus.CLOSED
+            if (anyRangeContains(ranges, nowMinutes)) return OpenStatus.OPEN
+        }
+        return OpenStatus.CLOSED
+    }
 
     /**
      * Returns `true` if the schedule says the provider is open at [calendar]'s wall-clock time.
      *
      * @param hoursString Encoded schedule in the app's hours format.
-     * @param calendar The point in time to check against; defaults to now.
+     * @param calendar The point in time to check against; defaults to now in DFW time.
      */
-    fun isOpenAt(hoursString: String, calendar: Calendar = Calendar.getInstance()): Boolean {
-        if (hoursString.isBlank()) return false
-        val dayKey = DAYS[calendar[Calendar.DAY_OF_WEEK] - 1]
-        val nowMinutes = (calendar.get(Calendar.HOUR_OF_DAY) * 60) + calendar.get(Calendar.MINUTE)
-
-        for (token in tokenize(hoursString)) {
-            val (key, ranges) = splitDayAndRanges(token) ?: continue
-            if (!appliesToDay(key, dayKey)) continue
-            if (ranges.equals("CLOSED", ignoreCase = true)) return false
-            if (anyRangeContains(ranges, nowMinutes)) return true
-        }
-        return false
-    }
+    fun isOpenAt(hoursString: String, calendar: Calendar = defaultCalendar()): Boolean =
+        statusAt(hoursString, calendar) == OpenStatus.OPEN
 
     /**
      * Formats [hoursString] as a multi-line, human-readable schedule.
      *
-     * @param hoursString Encoded schedule in the app's hours format.
-     * @return A newline-separated string with one line per day of the week.
+     * Returns [unknownLabel] when [hoursString] is blank or contains no valid day entries.
      */
-    fun pretty(hoursString: String): String {
+    fun pretty(
+        hoursString: String,
+        unknownLabel: String = "Hours not listed — call ahead",
+        closedLabel: String = "Closed",
+    ): String {
+        if (hoursString.isBlank()) return unknownLabel
+
         val byDay = mutableMapOf<String, MutableList<String>>()
         for (token in tokenize(hoursString)) {
             val (key, ranges) = splitDayAndRanges(token) ?: continue
-            if (key == "ALL") {
-                DAYS.forEach { byDay.getOrPut(it) { mutableListOf() }.add(ranges) }
+            if (key != "ALL" && key !in DAYS_SET) continue
+            if (!isValidRanges(ranges)) continue
+            val normalizedRange = if (ranges.equals("CLOSED", ignoreCase = true)) {
+                closedLabel
             } else {
-                byDay.getOrPut(key) { mutableListOf() }.add(ranges)
+                ranges
+            }
+            if (key == "ALL") {
+                DAYS.forEach { byDay.getOrPut(it) { mutableListOf() }.add(normalizedRange) }
+            } else {
+                byDay.getOrPut(key) { mutableListOf() }.add(normalizedRange)
             }
         }
+        if (byDay.isEmpty()) return unknownLabel
+
         return DAYS_IN_DISPLAY_ORDER.joinToString("\n") { day ->
             val ranges = byDay[day]
-            "${DISPLAY_LABELS[day]}: ${ranges?.joinToString(", ") ?: "Closed"}"
+            val value = if (ranges.isNullOrEmpty()) {
+                closedLabel
+            } else {
+                ranges.joinToString(", ")
+            }
+            "${DISPLAY_LABELS[day]}: $value"
         }
     }
 
     // -------------------------------------------------------------------
     // Internals
     // -------------------------------------------------------------------
-
-    private val DAYS_IN_DISPLAY_ORDER = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
-    private val DISPLAY_LABELS = mapOf(
-        "MON" to "Mon", "TUE" to "Tue", "WED" to "Wed",
-        "THU" to "Thu", "FRI" to "Fri", "SAT" to "Sat", "SUN" to "Sun",
-    )
 
     /** Splits [hoursString] on `;` and trims whitespace, discarding empty tokens. */
     private fun tokenize(hoursString: String): List<String> =
@@ -92,28 +145,45 @@ object HoursParser {
     private fun appliesToDay(key: String, today: String): Boolean =
         key == "ALL" || key == today
 
+    private fun isValidRanges(ranges: String): Boolean {
+        if (ranges.equals("CLOSED", ignoreCase = true)) return true
+        val parts = ranges.split(",")
+        return parts.isNotEmpty() && parts.all { parseRange(it) != null }
+    }
+
     /**
      * Returns `true` if [nowMinutes] (minutes since midnight) falls within any
-     * of the comma-separated time ranges in [ranges].
+     * of the comma-separated time ranges in [ranges]. Supports overnight spans
+     * where end time is earlier than start time (e.g. `22:00-06:00`).
      */
     private fun anyRangeContains(ranges: String, nowMinutes: Int): Boolean =
         ranges.split(",").any { range ->
-            val r = range.trim()
-            val dash = r.indexOf('-')
-            if (dash <= 0) return@any false
-            val start = parseHm(r.substring(0, dash)) ?: return@any false
-            val end = parseHm(r.substring(dash + 1)) ?: return@any false
-            nowMinutes in start..end
+            val (start, end) = parseRange(range) ?: return@any false
+            if (end >= start) {
+                nowMinutes in start..end
+            } else {
+                nowMinutes >= start || nowMinutes <= end
+            }
         }
 
-    /** Parses `"HH:MM"` into minutes-since-midnight. */
+    private fun parseRange(raw: String): Pair<Int, Int>? {
+        val r = raw.trim()
+        val dash = r.indexOf('-')
+        if (dash <= 0 || dash != r.lastIndexOf('-')) return null
+        val start = parseHm(r.substring(0, dash)) ?: return null
+        val end = parseHm(r.substring(dash + 1)) ?: return null
+        return start to end
+    }
+
+    /** Parses `"HH:MM"` into minutes-since-midnight, validating clock bounds (plus `24:00`). */
     private fun parseHm(s: String): Int? {
         val t = s.trim()
         val colon = t.indexOf(':')
-        if (colon <= 0) return null
+        if (colon <= 0 || colon != t.lastIndexOf(':')) return null
         val h = t.substring(0, colon).toIntOrNull() ?: return null
         val m = t.substring(colon + 1).toIntOrNull() ?: return null
+        if (h == 24 && m == 0) return 1440
+        if (h !in 0..23 || m !in 0..59) return null
         return h * 60 + m
     }
 }
-

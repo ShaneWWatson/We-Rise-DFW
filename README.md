@@ -21,24 +21,32 @@ Rise is meant to be a quick, low-friction way to see what's around them right no
 ## Privacy first
 
 - Location is read **only** when the user taps **Search** or **Find more online**.
-- It is **never written to disk**, never logged, never shared with any analytics provider.
+- It is **never written to disk**, never logged, never sent to the Overpass API, and never shared with
+  any app-added analytics provider.
 - The local Room database stores only the cached list of providers (so the app keeps working
   offline). User location is not part of that cache.
-- Translations run on-device via Google ML Kit — text never leaves the phone for translation.
-- The only outbound network calls happen for: OpenStreetMap map tiles, an explicit "Find more
-  online" search against the public Overpass API, and ML Kit's one-time language-model downloads.
+- **Find more online** queries OpenStreetMap's Overpass API using the **fixed DFW bounding box**
+  (`DfwBounds`), so zero user coordinates leave the device.
+- Translations run on-device via Google ML Kit — provider text never leaves the phone for
+  translation, and street addresses stay untranslated so maps navigation remains accurate. Note that
+  Google's ML Kit SDK (`com.google.mlkit:translate`) includes its own diagnostic telemetry
+  (`MlKitInitProvider` / `datatransport`) which may transmit technical diagnostics and usage metrics
+  (device/app info, per-installation identifier, latency, error codes) to Google per the
+  [ML Kit Android data disclosure](https://developers.google.com/ml-kit/android-data-disclosure).
+- The other outbound network calls are OpenStreetMap map tiles, the explicit Overpass API query, and
+  ML Kit's one-time language-model downloads.
 
 ## Features
 
 - Three tabs: **Food**, **Clothing**, **Shelter**
 - User-selectable search radius (1–25 miles)
 - Faith-based providers marked with a cross icon, with a setting to include or exclude them
-- Open / closed status: green dot when open now, red when closed
-- Tap an address → opens in your default map app
+- Open / closed status: green dot when open now, red when closed, gray when hours are not listed
+- Tap an address → opens in your default map app (hidden for confidential shelter entries)
 - Tap a phone number → opens in your default dialer
-- Tap a website → opens in your default browser
-- Map (top half) with red/green pins matching the current tab
-- Black + red color scheme
+- Tap a website → opens in your default browser (validated for `http`/`https`)
+- Map (top half) with green/red/gray pins matching the current tab and OpenStreetMap attribution
+- Black + red color scheme (Material 3 Dark)
 - Hard-bounded to the DFW metro; outside that bounding box the map shows an "out of range" overlay
 - **Find more online** button that pulls additional providers from OpenStreetMap and merges them
   into the local cache
@@ -47,13 +55,13 @@ Rise is meant to be a quick, low-friction way to see what's around them right no
 
 ## Tech stack
 
-- Kotlin · AndroidX · classic XML views (intentionally — keeps the binary small and the code
-  accessible)
+- Kotlin · AndroidX · classic XML views with ViewBinding (intentionally — keeps the binary small and
+  the code accessible)
 - Min SDK 24 (Android 7.0) · Target SDK 37 (Android 17)
 - [OSMDroid](https://github.com/osmdroid/osmdroid) — map rendering, no API key
 - [Room](https://developer.android.com/training/data-storage/room) — local cache database
-- Platform `LocationManager` — one-shot location, no Google Play Services dependency for this code
-  path
+- Platform `LocationManager` (via `LocationManagerCompat`) — one-shot location, no Google Play
+  Services dependency for this code path
 - [ML Kit Translation](https://developers.google.com/ml-kit/language/translation) — on-device
   translation
 - [Overpass API](https://overpass-api.de/) — free OpenStreetMap query endpoint, used by the
@@ -63,15 +71,16 @@ Rise is meant to be a quick, low-friction way to see what's around them right no
 
 ```
 app/src/main/java/com/riseup/werisedfw/
+├── AppConstants.kt              // Shared constants (versioned user-agent, source tags, placeholders)
 ├── MainActivity.kt              // Map + tabs + search buttons
 ├── ServiceDetailActivity.kt     // Per-provider detail screen
-├── WeRiseApplication.kt         // Application bootstrap
+├── WeRiseApplication.kt         // Application bootstrap (OSMDroid prefs & cacheDir)
 ├── data/
 │   ├── AppDatabase.kt           // Room database + type converters
 │   ├── DfwBounds.kt             // DFW bounding box
 │   ├── SeedData.kt              // Bundled curated provider list
 │   ├── Service.kt               // Service entity + Category enum (FOOD/CLOTHING/SHELTER)
-│   └── ServiceDao.kt            // Service DAO
+│   └── ServiceDao.kt            // Service DAO (seed sync + online merge)
 ├── i18n/
 │   ├── Languages.kt             // ML Kit-supported language catalogue
 │   ├── TranslationCache.kt      // Room entity + DAO for cached translations
@@ -79,15 +88,18 @@ app/src/main/java/com/riseup/werisedfw/
 ├── location/
 │   └── LocationProvider.kt      // One-shot location fetch (never persisted)
 ├── online/
-│   └── OverpassRefresher.kt     // OpenStreetMap online search
+│   └── OverpassRefresher.kt     // OpenStreetMap online search over fixed DfwBounds
 ├── ui/
+│   ├── MainViewModel.kt         // Shared UI state & search orchestration
 │   ├── PreferencesActivity.kt   // Settings host
 │   ├── ServiceListAdapter.kt    // RecyclerView adapter
 │   ├── ServiceListFragment.kt   // One tab's list
 │   └── ServicePagerAdapter.kt   // ViewPager2 adapter
 └── util/
     ├── DistanceUtil.kt          // Haversine helper
-    └── HoursParser.kt           // Open/closed parsing + pretty printing
+    ├── HoursParser.kt           // Open/closed/unknown parsing + pretty printing
+    ├── ServiceFilter.kt         // Radius/faith filtering & category grouping
+    └── UrlValidator.kt          // Safe http/https URL normalization
 ```
 
 ## Build & run
@@ -161,14 +173,15 @@ If you'd rather use a different translator (e.g. for languages outside ML Kit's 
 ## Online search
 
 The **Find more online** button fires a query against the
-OpenStreetMap [Overpass API](https://overpass-api.de/) for nodes tagged
+OpenStreetMap [Overpass API](https://overpass-api.de/) for nodes, ways, and relations (`nwr`) tagged
 `social_facility=food_bank | soup_kitchen | clothing_bank | shelter` (and a few related amenity
-tags) inside a bounding box derived from the user's location and selected radius. Results are mapped
-to the same `Service` schema and merged into the local cache, so they show up in the regular search
-and on the map alongside the bundled list.
+tags) inside the **fixed DFW bounding box** (`DfwBounds`). Results are mapped to the same `Service`
+schema and merged into the local cache without overwriting bundled seed entries, so they show up in
+the regular search and on the map alongside the bundled list.
 
-The Overpass API is a free community resource. The query sends a bounding box derived from the
-user's one-shot location to `overpass-api.de`. The location itself is not persisted on the device.
+The Overpass API is a free community resource. Because the query uses the fixed DFW bounding box,
+no user coordinates are transmitted to `overpass-api.de`, and location is never persisted on the
+device.
 
 ## Documentation
 

@@ -5,26 +5,29 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
-import android.location.LocationListener
 import android.location.LocationManager
-import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
+import android.os.Build
+import android.os.CancellationSignal
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 
 /**
  * One-shot location fetch used at the moment the user taps "Search".
  *
  * Implementation notes:
- *  - Uses the platform [LocationManager] directly. We deliberately avoid
- *    `FusedLocationProviderClient` so the app has no Google Play Services
- *    dependency for this code path.
+ *  - Uses the platform [LocationManager] via [LocationManagerCompat] directly,
+ *    avoiding `FusedLocationProviderClient` / Google Play Services.
+ *  - Handles both Fine and Approximate-only (`ACCESS_COARSE_LOCATION`) grants
+ *    by skipping `GPS_PROVIDER` when fine permission is absent.
+ *  - Queries enabled providers concurrently so indoor searches succeed via
+ *    network/fused fixes instead of blocking solely on GPS.
  *  - The returned [Location] is held in memory only by the caller and is
  *    never written to disk by this class.
- *  - The caller must already hold either `ACCESS_COARSE_LOCATION` or
- *    `ACCESS_FINE_LOCATION`.
  */
 object LocationProvider {
 
@@ -34,110 +37,152 @@ object LocationProvider {
     /** Hard cap on how long we'll wait for a single update before giving up. */
     private const val SINGLE_UPDATE_TIMEOUT_MS = 15_000L
 
-    /**
-     * Returns `true` if either `ACCESS_FINE_LOCATION` or `ACCESS_COARSE_LOCATION`
-     * has been granted.
-     *
-     * @param context Any [Context] used to check permission state.
-     */
-    fun hasPermission(context: Context): Boolean {
-        val fine = ContextCompat.checkSelfPermission(
+    /** Returns `true` if `ACCESS_FINE_LOCATION` has been granted. */
+    fun hasFinePermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.ACCESS_FINE_LOCATION,
         ) == PackageManager.PERMISSION_GRANTED
-        val coarse = ContextCompat.checkSelfPermission(
+
+    /** Returns `true` if `ACCESS_COARSE_LOCATION` has been granted. */
+    fun hasCoarsePermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.ACCESS_COARSE_LOCATION,
         ) == PackageManager.PERMISSION_GRANTED
-        return fine || coarse
-    }
+
+    /**
+     * Returns `true` if either `ACCESS_FINE_LOCATION` or `ACCESS_COARSE_LOCATION`
+     * has been granted.
+     */
+    fun hasPermission(context: Context): Boolean =
+        hasFinePermission(context) || hasCoarsePermission(context)
 
     /**
      * Returns the user's current location, or `null` if permission is missing,
      * no provider is enabled, or no fix arrives within the timeout.
-     *
-     * The returned [Location] is held only by the caller; this class never
-     * persists location data.
-     *
-     * @param context Any [Context] with location services available.
      */
     @SuppressLint("MissingPermission")
     suspend fun fetchOnce(context: Context): Location? {
         if (!hasPermission(context)) return null
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        val providers = enabledProviders(lm)
+        val providers = enabledProviders(lm, context)
         if (providers.isEmpty()) return null
 
-        return mostRecentCachedFix(lm, providers) ?: requestSingleFix(lm, providers)
+        return mostRecentCachedFix(lm, context, providers)
+            ?: requestSingleFix(context, lm, providers)
     }
 
     // -------------------------------------------------------------------
     // Internals
     // -------------------------------------------------------------------
 
-    /** Provider names in descending precision order. */
-    private val PROVIDER_PRIORITY = listOf(
-        LocationManager.GPS_PROVIDER,
-        LocationManager.NETWORK_PROVIDER,
-        LocationManager.PASSIVE_PROVIDER,
-    )
-
-    /** Returns the subset of [PROVIDER_PRIORITY] providers currently enabled on [lm]. */
-    private fun enabledProviders(lm: LocationManager): List<String> =
-        PROVIDER_PRIORITY.filter { lm.isProviderEnabled(it) }
+    /**
+     * Returns enabled active location providers permitted for the current grant.
+     * On Android 12+, `FUSED_PROVIDER` supports both fine and coarse location
+     * without Google Play Services; `GPS_PROVIDER` is skipped for coarse-only grants.
+     */
+    private fun enabledProviders(lm: LocationManager, context: Context): List<String> {
+        val candidates = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(LocationManager.FUSED_PROVIDER)
+            }
+            if (hasFinePermission(context)) {
+                add(LocationManager.GPS_PROVIDER)
+                add(LocationManager.NETWORK_PROVIDER)
+            } else if (hasCoarsePermission(context)) {
+                add(LocationManager.NETWORK_PROVIDER)
+            }
+        }
+        return candidates.filter { provider ->
+            runCatching { lm.isProviderEnabled(provider) }.getOrDefault(false)
+        }
+    }
 
     /**
-     * Returns the most recently cached fix from any of [providers] that is still
-     * fresh enough (within [ACCEPTABLE_AGE_MS]), preferring the fix with the
-     * smallest accuracy radius (most precise). Returns `null` if no acceptable
-     * cached fix exists.
+     * Returns the freshest cached fix within [ACCEPTABLE_AGE_MS], preferring the
+     * smallest positive accuracy radius.
      */
     @SuppressLint("MissingPermission")
-    private fun mostRecentCachedFix(lm: LocationManager, providers: List<String>): Location? {
+    private fun mostRecentCachedFix(
+        lm: LocationManager,
+        context: Context,
+        providers: List<String>,
+    ): Location? {
+        val cacheProviders = buildList {
+            addAll(providers)
+            if (hasFinePermission(context) &&
+                runCatching { lm.isProviderEnabled(LocationManager.PASSIVE_PROVIDER) }.getOrDefault(false)
+            ) {
+                add(LocationManager.PASSIVE_PROVIDER)
+            }
+        }
         val now = System.currentTimeMillis()
-        return providers.asSequence()
+        return cacheProviders.asSequence()
             .mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
             .filter { it.time > 0 && (now - it.time) < ACCEPTABLE_AGE_MS }
             .minByOrNull { fix -> if (fix.accuracy <= 0f) Float.MAX_VALUE else fix.accuracy }
     }
 
     /**
-     * Requests a single location update from the first available provider,
-     * waiting at most [SINGLE_UPDATE_TIMEOUT_MS] before returning `null`.
+     * Requests a single fix concurrently from all enabled [providers], returning
+     * the first non-null result and canceling remaining signals immediately.
      */
     @SuppressLint("MissingPermission")
     private suspend fun requestSingleFix(
+        context: Context,
         lm: LocationManager,
-        providers: List<String>
-    ): Location? = suspendCancellableCoroutine { cont ->
-        val provider = providers.first()
-        val mainHandler = Handler(Looper.getMainLooper())
+        providers: List<String>,
+    ): Location? = withTimeoutOrNull(SINGLE_UPDATE_TIMEOUT_MS) {
+        suspendCancellableCoroutine { cont ->
+            val finished = AtomicBoolean(false)
+            val remaining = AtomicInteger(providers.size)
+            val signals = providers.map { CancellationSignal() }
+            val executor = ContextCompat.getMainExecutor(context)
 
-        val listener = object : LocationListener {
-            override fun onLocationChanged(location: Location) {
-                if (cont.isActive) cont.resume(location)
-                runCatching { lm.removeUpdates(this) }
+            fun cancelAll() {
+                signals.forEach { signal -> runCatching { signal.cancel() } }
             }
 
-            @Deprecated("Required by the platform API")
-            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
-            override fun onProviderEnabled(provider: String) = Unit
-            override fun onProviderDisabled(provider: String) = Unit
-        }
+            cont.invokeOnCancellation { cancelAll() }
 
-        try {
-            @Suppress("DEPRECATION")
-            lm.requestSingleUpdate(provider, listener, Looper.getMainLooper())
-        } catch (_: Throwable) {
-            if (cont.isActive) cont.resume(null)
-            return@suspendCancellableCoroutine
+            providers.forEachIndexed { index, provider ->
+                val signal = signals[index]
+                try {
+                    LocationManagerCompat.getCurrentLocation(
+                        lm,
+                        provider,
+                        signal,
+                        executor,
+                    ) { location ->
+                        if (location != null) {
+                            if (finished.compareAndSet(false, true)) {
+                                cancelAll()
+                                if (cont.isActive) cont.resume(location)
+                            }
+                        } else if (remaining.decrementAndGet() == 0 &&
+                            finished.compareAndSet(false, true) &&
+                            cont.isActive
+                        ) {
+                            cont.resume(null)
+                        }
+                    }
+                } catch (_: SecurityException) {
+                    if (remaining.decrementAndGet() == 0 &&
+                        finished.compareAndSet(false, true) &&
+                        cont.isActive
+                    ) {
+                        cont.resume(null)
+                    }
+                } catch (_: IllegalArgumentException) {
+                    if (remaining.decrementAndGet() == 0 &&
+                        finished.compareAndSet(false, true) &&
+                        cont.isActive
+                    ) {
+                        cont.resume(null)
+                    }
+                }
+            }
         }
-
-        cont.invokeOnCancellation { runCatching { lm.removeUpdates(listener) } }
-        mainHandler.postDelayed({
-            runCatching { lm.removeUpdates(listener) }
-            if (cont.isActive) cont.resume(null)
-        }, SINGLE_UPDATE_TIMEOUT_MS)
     }
 }
-

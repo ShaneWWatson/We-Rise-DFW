@@ -6,57 +6,82 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import com.riseup.werisedfw.R
 import com.riseup.werisedfw.ServiceDetailActivity
 import com.riseup.werisedfw.data.Category
 import com.riseup.werisedfw.data.Service
+import com.riseup.werisedfw.databinding.FragmentServiceListBinding
+import kotlinx.coroutines.launch
 
 /**
- * One tab's worth of provider list. Renders a [RecyclerView] with cards or
- * an empty-state message depending on whether there are results.
+ * One tab's worth of provider list. Observes [MainViewModel.uiState] using its
+ * [ARG_CATEGORY] argument and renders either a prompt, empty-state message, or list.
  */
 class ServiceListFragment : Fragment() {
 
-    private lateinit var recyclerView: RecyclerView
-    private lateinit var emptyState: View
+    private var _binding: FragmentServiceListBinding? = null
+    private val binding get() = _binding!!
+
+    private val viewModel: MainViewModel by activityViewModels()
     private lateinit var adapter: ServiceListAdapter
 
-    /** Items pushed before the view was inflated; applied in [onViewCreated]. */
-    private var pendingItems: List<Pair<Service, Double>> = emptyList()
+    private val category: Category by lazy {
+        val raw = arguments?.getString(ARG_CATEGORY)
+        Category.entries.find { it.name == raw } ?: Category.FOOD
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
         savedInstanceState: Bundle?,
-    ): View = inflater.inflate(R.layout.fragment_service_list, container, false)
+    ): View {
+        _binding = FragmentServiceListBinding.inflate(inflater, container, false)
+        return binding.root
+    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        recyclerView = view.findViewById(R.id.recyclerView)
-        emptyState = view.findViewById(R.id.emptyState)
         adapter = ServiceListAdapter(::openDetail)
-        recyclerView.layoutManager = LinearLayoutManager(requireContext())
-        recyclerView.adapter = adapter
-        applyItems(pendingItems)
+        binding.recyclerView.layoutManager = LinearLayoutManager(requireContext())
+        binding.recyclerView.adapter = adapter
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.uiState.collect { state -> render(state) }
+            }
+        }
     }
 
-    /** Public entry point for the parent activity to feed in new data. */
-    fun update(items: List<Pair<Service, Double>>) {
-        pendingItems = items
-        if (::adapter.isInitialized) applyItems(items)
+    override fun onDestroyView() {
+        super.onDestroyView()
+        _binding = null
     }
 
-    // -------------------------------------------------------------------
-    // Internals
-    // -------------------------------------------------------------------
-
-    /** Submits [items] to the adapter and toggles empty-state visibility. */
-    private fun applyItems(items: List<Pair<Service, Double>>) {
+    private fun render(state: MainUiState) {
+        val items = state.resultsByCategory[category].orEmpty()
         adapter.submitList(items)
-        emptyState.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
-        recyclerView.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+
+        when {
+            !state.hasSearched -> {
+                binding.emptyState.setText(R.string.prompt_tap_search)
+                binding.emptyState.visibility = View.VISIBLE
+                binding.recyclerView.visibility = View.GONE
+            }
+            items.isEmpty() -> {
+                binding.emptyState.setText(R.string.no_results)
+                binding.emptyState.visibility = View.VISIBLE
+                binding.recyclerView.visibility = View.GONE
+            }
+            else -> {
+                binding.emptyState.visibility = View.GONE
+                binding.recyclerView.visibility = View.VISIBLE
+            }
+        }
     }
 
     /** Launches [ServiceDetailActivity] for the given [service]. */
@@ -80,4 +105,3 @@ class ServiceListFragment : Fragment() {
             }
     }
 }
-
