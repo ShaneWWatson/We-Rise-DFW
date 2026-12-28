@@ -1,0 +1,59 @@
+name: Provider update
+description: Add, correct, or remove a DFW food, clothing, or shelter provider
+title: "[Provider]: "
+labels: ["provider-data"]
+body:
+  - type: input
+    id: provider_name
+    attributes:
+      label: Provider name
+    validations:
+      required: true
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - Food
+        - Clothing
+        - Shelter
+    validations:
+      required: true
+  - type: textarea
+    id: address
+    attributes:
+      label: Address (or note if confidential)
+      description: For domestic-violence shelters, mark as confidential — do not share private locations.
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone number
+      placeholder: e.g., (214) 555-0100
+  - type: textarea
+    id: hours
+    attributes:
+      label: Opening hours
+      placeholder: e.g., Mon-Fri 09:00-17:00
+  - type: input
+    id: website
+    attributes:
+      label: Website
+      placeholder: https://...
+  - type: dropdown
+    id: faith_based
+    attributes:
+      label: Faith-based?
+      options:
+        - "No"
+        - "Yes"
+        - Unknown
+  - type: input
+    id: source
+    attributes:
+      label: Public verification link
+      description: Link to the provider's official page or directory listing so details can be verified.
+      placeholder: https://...
+    validations:
+      required: true

@@ -21,27 +21,36 @@ fricción de ver qué hay cerca de ellas en este momento.
 ## Privacidad ante todo
 
 - La ubicación se lee **únicamente** cuando el usuario toca **Buscar** o **Buscar más en línea**.
-- **Nunca se guarda en disco**, nunca se registra, nunca se comparte con ningún servicio de
-  analítica.
+- **Nunca se guarda en disco**, nunca se registra, nunca se envía a la API de Overpass y nunca se
+  comparte con ningún servicio de analítica añadido por la aplicación.
 - La base de datos local Room solo guarda la lista en caché de proveedores (para que la aplicación
   siga funcionando sin conexión). La ubicación del usuario no forma parte de esa caché.
-- Las traducciones se ejecutan en el dispositivo mediante Google ML Kit — el texto nunca sale del
-  teléfono para ser traducido.
-- Las únicas llamadas de red salientes son: mosaicos de mapa de OpenStreetMap, una búsqueda
-  explícita "Buscar más en línea" contra la API pública Overpass, y las descargas únicas de modelos
-  de idioma de ML Kit.
+- **Buscar más en línea** consulta la API pública Overpass usando el **rectángulo fijo de DFW**
+  (`DfwBounds`), por lo que ninguna coordenada del usuario sale del dispositivo.
+- Las traducciones se ejecutan en el dispositivo mediante Google ML Kit — el texto de los proveedores
+  nunca sale del teléfono para ser traducido y las direcciones postales permanecen sin traducir para
+  conservar la precisión en mapas. Ten en cuenta que el SDK de ML Kit (`com.google.mlkit:translate`)
+  incluye telemetría de diagnóstico propia (`MlKitInitProvider` / `datatransport`) que puede enviar
+  métricas técnicas (información de dispositivo/app, identificador por instalación, latencia, códigos
+  de error) a Google según la
+  [divulgación de datos de ML Kit para Android](https://developers.google.com/ml-kit/android-data-disclosure).
+- Las demás llamadas de red salientes son: mosaicos de mapa de OpenStreetMap, la consulta explícita
+  a Overpass y las descargas únicas de modelos de idioma de ML Kit.
 
 ## Características
 
 - Tres pestañas: **Comida**, **Ropa**, **Alojamiento**
 - Radio de búsqueda seleccionable por el usuario (1 a 25 millas)
 - Proveedores religiosos marcados con un ícono de cruz, con un ajuste para incluirlos o excluirlos
-- Estado abierto / cerrado: punto verde cuando está abierto ahora, rojo cuando está cerrado
-- Tocar una dirección → abre tu aplicación de mapas predeterminada
+- Estado abierto / cerrado: punto verde cuando está abierto ahora, rojo cuando está cerrado, gris si
+  el horario no está disponible
+- Tocar una dirección → abre tu aplicación de mapas predeterminada (oculto en refugios
+  confidenciales)
 - Tocar un número de teléfono → abre tu marcador predeterminado
-- Tocar un sitio web → abre tu navegador predeterminado
-- Mapa (mitad superior) con pines rojos y verdes coincidentes con la pestaña actual
-- Esquema de colores negro y rojo
+- Tocar un sitio web → abre tu navegador predeterminado (validado para `http`/`https`)
+- Mapa (mitad superior) con pines verdes/rojos/grises coincidentes con la pestaña actual y
+  atribución de OpenStreetMap
+- Esquema de colores negro y rojo (Material 3 Dark)
 - Limitado al área metropolitana de DFW; fuera de ese rectángulo el mapa muestra un aviso de "fuera
   de rango"
 - Botón **Buscar más en línea** que obtiene proveedores adicionales de OpenStreetMap y los fusiona
@@ -51,13 +60,13 @@ fricción de ver qué hay cerca de ellas en este momento.
 
 ## Stack tecnológico
 
-- Kotlin · AndroidX · vistas XML clásicas (intencional — mantiene el binario pequeño y el código
-  accesible)
+- Kotlin · AndroidX · vistas XML clásicas con ViewBinding (intencional — mantiene el binario pequeño
+  y el código accesible)
 - Min SDK 24 (Android 7.0) · Target SDK 37 (Android 17)
 - [OSMDroid](https://github.com/osmdroid/osmdroid) — renderizado del mapa, sin clave API
 - [Room](https://developer.android.com/training/data-storage/room) — base de datos de caché local
-- `LocationManager` de la plataforma — ubicación de un solo uso, sin dependencia de Google Play
-  Services en este flujo
+- `LocationManager` de la plataforma (vía `LocationManagerCompat`) — ubicación de un solo uso, sin
+  dependencia de Google Play Services en este flujo
 - [ML Kit Translation](https://developers.google.com/ml-kit/language/translation) — traducción en el
   dispositivo
 - [API de Overpass](https://overpass-api.de/) — endpoint gratuito de consulta a OpenStreetMap, usado
@@ -65,20 +74,26 @@ fricción de ver qué hay cerca de ellas en este momento.
 
 ## Compilar y ejecutar
 
-1. Abre la carpeta `We-Rise-DFW` en Android Studio (`File → Open`).
-2. Cuando Android Studio te pregunte por el wrapper de Gradle, deja que use la versión declarada en
-   `gradle/wrapper/gradle-wrapper.properties` (Gradle 9.9.4). Si se queja porque falta
-   `gradle-wrapper.jar`, ejecuta **File → Sync Project with Gradle Files**, o en una terminal en la
-   raíz del proyecto ejecuta `gradle wrapper` una vez.
-3. Deja que Gradle sincronice. La primera sincronización descarga las dependencias; tarda unos
-   minutos.
-4. Ejecuta en un dispositivo o emulador (Android 7.0+ / API 24+). Optimizado para Android 17.
+1. Clona el repositorio y abre la carpeta `We-Rise-DFW` en Android Studio (`File → Open`).
+2. Deja que Gradle sincronice usando el wrapper incluido (Gradle 9.9.4). La primera sincronización
+   descarga las dependencias; tarda unos minutos.
+3. Ejecuta en un dispositivo o emulador (Android 7.0+ / API 24+). Optimizado para Android 17.
+
+Desde la línea de comandos (usa `gradlew.bat` en Windows):
+
+```bash
+./gradlew assembleDebug          # compila APK de depuración
+./gradlew testDebugUnitTest      # pruebas unitarias JVM
+./gradlew lintDebug              # Android Lint
+./gradlew connectedAndroidTest   # pruebas instrumentadas (requiere dispositivo/emulador)
+```
 
 ## Agregar más proveedores a la lista incluida
 
-Edita `app/src/main/java/com.riseup.werisedfw/data/SeedData.kt`. Cada entrada toma un `id` estable,
+Edita `app/src/main/java/com/riseup/werisedfw/data/SeedData.kt`. Cada entrada toma un `id` estable,
 `name`, `category`, dirección, teléfono, horario, lat/lon, indicador religioso, descripción breve y
-sitio web. El formato de horario está documentado en `util/HoursParser.kt`.
+sitio web. El formato de horario está documentado en `util/HoursParser.kt`. Consulta
+[CONTRIBUTING.md](CONTRIBUTING.md#adding-or-updating-providers) para ver la lista de verificación.
 
 ## Traducción
 
@@ -98,21 +113,24 @@ constructor en `TranslatorFactory.get()`.
 ## Búsqueda en línea
 
 El botón **Buscar más en línea** lanza una consulta contra
-la [API de Overpass](https://overpass-api.de/) de OpenStreetMap para nodos etiquetados con
-`social_facility=food_bank | soup_kitchen | clothing_bank | shelter` (y unas pocas etiquetas de
-servicios relacionadas) dentro de un rectángulo derivado de la ubicación del usuario y el radio
-seleccionado. Los resultados se mapean al mismo esquema `Service` y se fusionan con la caché local,
-así que aparecen en la búsqueda regular y en el mapa junto con la lista incluida.
+la [API de Overpass](https://overpass-api.de/) de OpenStreetMap para nodos, vías y relaciones
+(`nwr`) etiquetados con `social_facility=food_bank | soup_kitchen | clothing_bank | shelter` (y unas
+pocas etiquetas de servicios relacionadas) dentro del **rectángulo fijo de DFW** (`DfwBounds`). Los
+resultados se mapean al mismo esquema `Service` y se fusionan con la caché local sin sobrescribir la
+lista incluida, así que aparecen en la búsqueda regular y en el mapa junto con los datos curados.
 
-La API de Overpass es un recurso gratuito de la comunidad. La consulta envía un rectángulo derivado
-de la ubicación instantánea del usuario a `overpass-api.de`. La ubicación misma no se persiste en el
-dispositivo.
+La API de Overpass es un recurso gratuito de la comunidad. Como la consulta utiliza el rectángulo
+fijo de DFW, no se envían coordenadas del usuario a `overpass-api.de` y la ubicación nunca se
+persiste en el dispositivo.
 
 ## Documentación
 
 - [USER_GUIDE.es.md](USER_GUIDE.es.md) — guía para el usuario final (pantalla principal, flujo de
   búsqueda, configuración, privacidad, resolución de problemas).
 - [README.es.md](README.es.md) — este archivo. Para desarrolladores.
+- [CONTRIBUTING.md](CONTRIBUTING.md) — cómo reportar errores, compilar y enviar pull requests.
+- [SECURITY.md](SECURITY.md) — cómo reportar una vulnerabilidad de forma privada.
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — normas de la comunidad (Contributor Covenant 2.1).
 - [LICENSE](LICENSE) — texto de la licencia MIT.
 
 ## Licencia

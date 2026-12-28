@@ -23,6 +23,7 @@ When you open We Rise DFW, the screen is split into a few zones, top to bottom:
 **Map** (top half) — a map of the DFW area. After you search, this map will show colored dots for the places near you:
 - 🟢 **Green dot** = open right now
 - 🔴 **Red dot** = closed right now
+- ⚪ **Gray dot** = hours not listed (call ahead to confirm)
 
 **Tabs** — three tabs in the middle: **Food**, **Clothing**, **Shelter**. Tap one to see that kind of provider. The map also updates to show only that category's pins.
 
@@ -32,7 +33,7 @@ When you open We Rise DFW, the screen is split into a few zones, top to bottom:
 - **Find more online** — searches the internet for additional providers (more on this below).
 - **Search** — does a fresh search using your current location.
 
-**Footer** — a small "© We Rise DFW" line at the very bottom.
+**Footer** — a small "© Shane W Watson" line at the very bottom.
 
 ---
 
@@ -100,7 +101,7 @@ Tap the gear icon (⚙) in the top-right corner of the main screen.
 **Language** — Defaults to English. The picker lists about 59 languages. When you choose a different language:
 - The first time, your phone downloads a small translation file (10–30 MB) for that language. This needs an internet connection.
 - After that, all translation runs **fully on your phone** — your text never leaves the device.
-- Provider names, addresses, and descriptions get translated automatically.
+- Provider names and descriptions get translated automatically. Real street addresses stay in English so map directions keep working accurately.
 
 To go back to English, just open Settings → Language → English.
 
@@ -116,12 +117,12 @@ We take this seriously, especially because of who this app is meant to help.
 - ❌ Track you between app sessions.
 - ❌ Log your activity.
 - ❌ Have an account or sign-in.
-- ❌ Use any analytics or crash-reporting service.
+- ❌ Include any app-added analytics or crash-reporting service.
 
-**The only things the app sends over the internet:**
+**The only things sent over the internet:**
 - Map tiles (the actual pictures of the map) — from OpenStreetMap.
-- Translation language files (the first time you pick a non-English language) — from Google ML Kit.
-- A bounding box around your area, **only when you tap "Find more online"** — sent to OpenStreetMap's Overpass query service. Your exact location is not sent; only a rough rectangle so it knows where to look.
+- Translation language files (the first time you pick a non-English language) — from Google ML Kit. Note that Google's ML Kit translation SDK may also send technical diagnostics (device/app info, per-installation identifier, timing, and error codes) to Google per Google's [ML Kit Android data disclosure](https://developers.google.com/ml-kit/android-data-disclosure). Translated text itself never leaves your phone.
+- A request for the **fixed DFW area**, **only when you tap "Find more online"** — sent to OpenStreetMap's Overpass query service. None of your coordinates are sent; the app requests the whole DFW metro rectangle and filters near you on your phone.
 
 **What is saved on your phone:**
 - The provider list (so the app works without internet after your first search).
@@ -142,7 +143,7 @@ That's it. No location data is ever written to the phone's storage.
 
 **"Could not get location"**
 - Make sure Location is turned on in your phone's quick-settings panel.
-- Make sure the app has location permission. Open your phone's **Settings → Apps → We Rise → Permissions → Location**, and pick **Allow only while using the app**.
+- Make sure the app has location permission. Open your phone's **Settings → Apps → We Rise DFW → Permissions → Location**, and pick **Allow only while using the app**.
 - Try moving near a window if you're indoors.
 
 **"OUT OF RANGE" banner on the map**

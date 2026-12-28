@@ -44,6 +44,9 @@ If you have a device or emulator attached, also run:
 ./gradlew connectedAndroidTest # instrumented tests
 ```
 
+GitHub Actions CI runs `testDebugUnitTest`, `lintDebug`, `assembleDebug`, and
+`compileDebugAndroidTestKotlin` automatically on pull requests to `main`.
+
 ## Pull request guidelines
 
 1. **Branch from `main`** and keep each PR focused on one change.
@@ -62,7 +65,7 @@ If you have a device or emulator attached, also run:
 
 - Kotlin, following the official
   [Kotlin coding conventions](https://kotlinlang.org/docs/coding-conventions.html).
-- Indent with **tabs**, matching the existing source and Gradle files.
+- Indent with **4 spaces**, matching `.editorconfig` and `kotlin.code.style=official`.
 - Use Android Studio's **Code → Reformat Code** before committing.
 - Put user-visible text in `app/src/main/res/values/strings.xml`, not hard-coded in Kotlin or
   layouts.

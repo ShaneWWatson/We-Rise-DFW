@@ -17,51 +17,56 @@ Rise DFW 的目标是提供一种快速、低门槛的方式，让他们立刻�
 ## 隐私第一
 
 - 仅在用户点击 **搜索** 或 **在线查找更多** 时读取一次位置。
-- **绝不写入磁盘**，绝不记录日志，绝不分享给任何分析服务。
+- **绝不写入磁盘**，绝不记录日志，绝不发送给 Overpass API，也不分享给任何由本应用添加的分析服务。
 - 本地 Room 数据库只缓存服务提供机构的列表（以便离线使用）；用户位置不在缓存范围内。
-- 翻译通过 Google ML Kit 在设备本地完成，文本不会离开手机。
-- 仅有的对外网络请求来自：OpenStreetMap 地图瓦片、显式触发的"在线查找更多"对公共 Overpass API 的查询，以及
-  ML Kit 的一次性语言模型下载。
+- **在线查找更多** 使用 **固定的 DFW 边界框**（`DfwBounds`）查询 OpenStreetMap 的 Overpass API，不会将任何用户坐标发送出设备。
+- 翻译通过 Google ML Kit 在设备本地完成，服务机构文本不会离开手机，街道地址保持英文原文以确保地图导航准确。请注意：Google ML Kit SDK（`com.google.mlkit:translate`）自带诊断遥测组件（`MlKitInitProvider` / `datatransport`），可能会按 [ML Kit Android 数据披露](https://developers.google.com/ml-kit/android-data-disclosure) 向 Google 发送技术诊断和使用指标（设备/应用信息、每次安装标识符、延迟、错误代码）。
+- 其他对外网络请求仅来自 OpenStreetMap 地图瓦片、显式触发的 Overpass API 查询以及 ML Kit 的一次性语言模型下载。
 
 ## 功能
 
 - 三个标签页：**食物**、**衣物**、**庇护所**
 - 用户可调节搜索半径（1–25 英里）
 - 信仰背景的服务提供机构标有十字图标，并可在设置中选择是否包含
-- 当前营业状态：开放时显示绿点，关闭时显示红点
-- 点击地址 → 在默认地图应用中打开
+- 当前营业状态：开放时显示绿点，关闭时显示红点，时间未知时显示灰点
+- 点击地址 → 在默认地图应用中打开（保密庇护所隐藏导航按钮）
 - 点击电话 → 在默认拨号应用中打开
-- 点击网站 → 在默认浏览器中打开
-- 上半屏地图，红/绿大头针匹配当前选中的标签
-- 黑红配色方案
+- 点击网站 → 在默认浏览器中打开（校验 `http`/`https`）
+- 上半屏地图，绿/红/灰大头针匹配当前选中的标签，并显示 OpenStreetMap 版权署名
+- 黑红配色方案（Material 3 Dark）
 - 严格限制在 DFW 都会区；超出此范围时地图会显示"超出范围"提示
 - **在线查找更多** 按钮可从 OpenStreetMap 拉取额外的服务提供机构并合并到本地缓存
 - **语言选择器**支持约 59 种语言，使用 Google ML Kit 在设备上翻译（默认英语）
 
 ## 技术栈
 
-- Kotlin · AndroidX · 经典 XML 视图（刻意保留——可保持安装包小、代码易读）
+- Kotlin · AndroidX · 经典 XML 视图与 ViewBinding（刻意保留——可保持安装包小、代码易读）
 - 最低 SDK 24（Android 7.0）· 目标 SDK 37 (Android 17)
 - [OSMDroid](https://github.com/osmdroid/osmdroid) —— 地图渲染，无需 API 密钥
 - [Room](https://developer.android.com/training/data-storage/room) —— 本地缓存数据库
-- 平台 `LocationManager` —— 单次定位读取，本路径不依赖 Google Play Services
+- 平台 `LocationManager`（经由 `LocationManagerCompat`）—— 单次定位读取，本路径不依赖 Google Play Services
 - [ML Kit Translation](https://developers.google.com/ml-kit/language/translation) —— 设备端翻译
 - [Overpass API](https://overpass-api.de/) —— 免费的 OpenStreetMap 查询端点，被在线搜索按钮使用
 
 ## 构建与运行
 
-1. 在 Android Studio 中通过 `File → Open` 打开 `We-Rise-DFW` 文件夹。
-2. 当 Android Studio 询问 Gradle wrapper 的设置时，让它使用
-   `gradle/wrapper/gradle-wrapper.properties` 中声明的版本（Gradle 9.9.4）。如果它提示缺少
-   `gradle-wrapper.jar`，请运行 **File → Sync Project with Gradle Files**，或在项目根目录的终端中运行一次
-   `gradle wrapper`。
-3. 让 Gradle 完成同步。首次同步会下载依赖项，可能耗时几分钟。
-4. 在 Android 7.0 (API 24) 及以上的设备或模拟器上运行。已针对 Android 17 进行优化。
+1. 克隆仓库并在 Android Studio 中通过 `File → Open` 打开 `We-Rise-DFW` 文件夹。
+2. 让 Gradle 使用内置 wrapper（Gradle 9.9.4）完成同步。首次同步会下载依赖项，可能耗时几分钟。
+3. 在 Android 7.0 (API 24) 及以上的设备或模拟器上运行。已针对 Android 17 进行优化。
+
+命令行构建（Windows 请使用 `gradlew.bat`）：
+
+```bash
+./gradlew assembleDebug          # 构建调试 APK
+./gradlew testDebugUnitTest      # JVM 单元测试
+./gradlew lintDebug              # Android Lint
+./gradlew connectedAndroidTest   # 仪器化测试（需要设备或模拟器）
+```
 
 ## 向内置列表添加更多服务
 
-编辑 `app/src/main/java/com.riseup.werisedfw/data/SeedData.kt`。每条记录包含稳定的 `id`
-、名称、分类、地址、电话、营业时间、经纬度、信仰标记、简介和网站。营业时间格式见 `util/HoursParser.kt`。
+编辑 `app/src/main/java/com/riseup/werisedfw/data/SeedData.kt`。每条记录包含稳定的 `id`
+、名称、分类、地址、电话、营业时间、经纬度、信仰标记、简介和网站。营业时间格式见 `util/HoursParser.kt`。检查清单见 [CONTRIBUTING.md](CONTRIBUTING.md#adding-or-updating-providers)。
 
 ## 翻译
 
@@ -77,16 +82,18 @@ Rise DFW 的目标是提供一种快速、低门槛的方式，让他们立刻�
 
 **在线查找更多** 按钮会向 OpenStreetMap 的 [Overpass API](https://overpass-api.de/) 发起查询，搜索带有
 `social_facility=food_bank | soup_kitchen | clothing_bank | shelter`（以及若干相关 amenity
-标签）的节点，范围由用户位置和所选半径推导出的边界框决定。查询结果会被映射到相同的 `Service`
-数据结构，并合并到本地缓存中，因此会与内置列表一起出现在常规搜索结果与地图上。
+标签）的节点、路径和关系（`nwr`），查询范围为 **固定的 DFW 边界框**（`DfwBounds`）。查询结果会被映射到相同的 `Service`
+数据结构，并合并到本地缓存中（不会覆盖内置条目），因此会与内置列表一起出现在常规搜索结果与地图上。
 
-Overpass API 是社区维护的免费资源。查询会把基于用户单次定位推导的边界框发送到 `overpass-api.de`
-，但位置本身不会保存在设备上。
+Overpass API 是社区维护的免费资源。由于查询使用固定的 DFW 边界框，不会将用户坐标发送到 `overpass-api.de`，位置本身也不会保存在设备上。
 
 ## 文档
 
 - [USER_GUIDE.zh.md](USER_GUIDE.zh.md) —— 终端用户指南（主屏幕、搜索流程、设置、隐私、故障排查）。
 - [README.zh.md](README.zh.md) —— 本文档，面向开发者。
+- [CONTRIBUTING.md](CONTRIBUTING.md) —— 如何反馈 bug、搭建开发环境和提交 PR。
+- [SECURITY.md](SECURITY.md) —— 如何私下报告安全漏洞。
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) —— 社区行为准则（Contributor Covenant 2.1）。
 - [LICENSE](LICENSE) —— MIT 许可证文本。
 
 ## 许可证

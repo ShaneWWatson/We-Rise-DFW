@@ -23,6 +23,7 @@ Cuando abres We Rise DFW, la pantalla está dividida en varias zonas, de arriba 
 **Mapa** (mitad superior) — un mapa del área de DFW. Después de buscar, este mapa mostrará puntos de colores para los lugares cercanos:
 - 🟢 **Punto verde** = abierto en este momento
 - 🔴 **Punto rojo** = cerrado en este momento
+- ⚪ **Punto gris** = horario no disponible (llama antes para confirmar)
 
 **Pestañas** — tres pestañas en el medio: **Comida**, **Ropa**, **Alojamiento**. Toca una para ver ese tipo de proveedor. El mapa también se actualiza para mostrar solo los pines de esa categoría.
 
@@ -32,7 +33,7 @@ Cuando abres We Rise DFW, la pantalla está dividida en varias zonas, de arriba 
 - **Buscar más en línea** — busca en internet proveedores adicionales (más sobre esto abajo).
 - **Buscar** — hace una búsqueda nueva usando tu ubicación actual.
 
-**Pie de página** — una pequeña línea "© We Rise DFW" en la parte inferior.
+**Pie de página** — una pequeña línea "© Shane W Watson" en la parte inferior.
 
 ---
 
@@ -100,7 +101,7 @@ Toca el ícono de engranaje (⚙) en la esquina superior derecha de la pantalla 
 **Idioma** — Por defecto, inglés. El selector lista alrededor de 59 idiomas. Cuando elijas un idioma diferente:
 - La primera vez, tu teléfono descarga un pequeño archivo de traducción (10 a 30 MB) para ese idioma. Esto requiere conexión a internet.
 - Después, toda la traducción se ejecuta **completamente en tu teléfono** — tu texto nunca sale del dispositivo.
-- Los nombres, direcciones y descripciones de los proveedores se traducen automáticamente.
+- Los nombres y descripciones de los proveedores se traducen automáticamente. Las direcciones postales permanecen en inglés para que la navegación en mapas siga funcionando con precisión.
 
 Para volver al inglés, abre Configuración → Idioma → English.
 
@@ -116,12 +117,12 @@ Lo tomamos en serio, sobre todo por las personas para las que está pensada esta
 - ❌ Rastrearte entre sesiones de la aplicación.
 - ❌ Registrar tu actividad.
 - ❌ Tener cuenta o registro.
-- ❌ Usar ningún servicio de analítica o reporte de errores.
+- ❌ Incluir ningún servicio de analítica o reporte de errores añadido por la aplicación.
 
-**Lo único que la aplicación envía por internet:**
+**Lo único que se envía por internet:**
 - Mosaicos del mapa (las imágenes reales del mapa) — desde OpenStreetMap.
-- Archivos de idioma para traducción (la primera vez que eliges un idioma distinto al inglés) — desde Google ML Kit.
-- Un rectángulo geográfico alrededor de tu zona, **únicamente cuando tocas "Buscar más en línea"** — enviado al servicio de consultas Overpass de OpenStreetMap. Tu ubicación exacta no se envía; solo un rectángulo aproximado para que sepa dónde buscar.
+- Archivos de idioma para traducción (la primera vez que eliges un idioma distinto al inglés) — desde Google ML Kit. Ten en cuenta que el SDK de ML Kit de Google también puede enviar diagnósticos técnicos (información de dispositivo/app, identificador por instalación, latencia y códigos de error) a Google según la [divulgación de datos de ML Kit para Android](https://developers.google.com/ml-kit/android-data-disclosure). El texto traducido nunca sale de tu teléfono.
+- Una solicitud para el **área fija de DFW**, **únicamente cuando tocas "Buscar más en línea"** — enviada al servicio de consultas Overpass de OpenStreetMap. No se envía ninguna coordenada tuya; la aplicación solicita todo el rectángulo de DFW y filtra cerca de ti en tu teléfono.
 
 **Lo que se guarda en tu teléfono:**
 - La lista de proveedores (para que la aplicación funcione sin internet después de tu primera búsqueda).
