@@ -5,13 +5,12 @@
     android:id="@+id/main"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/black"
     android:filterTouchesWhenObscured="true">
 
     <!-- Top toolbar -->
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="?attr/actionBarSize"
         android:background="@color/black"
         android:theme="@style/Theme.WeRise.Toolbar"
@@ -34,7 +33,8 @@
         <org.osmdroid.views.MapView
             android:id="@+id/mapView"
             android:layout_width="match_parent"
-            android:layout_height="match_parent" />
+            android:layout_height="match_parent"
+            android:contentDescription="@string/map_content_description" />
 
         <TextView
             android:id="@+id/outOfRangeBox"
@@ -74,7 +74,7 @@
     <!-- Tabs -->
     <com.google.android.material.tabs.TabLayout
         android:id="@+id/tabLayout"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:background="@color/near_black"
         app:layout_constraintEnd_toEndOf="parent"
@@ -83,7 +83,7 @@
         app:tabGravity="fill"
         app:tabIndicatorColor="@color/brand_red"
         app:tabMode="fixed"
-        app:tabSelectedTextColor="@color/brand_red"
+        app:tabSelectedTextColor="@color/brand_red_light"
         app:tabTextColor="@color/light_gray" />
 
     <!-- Provider list pager. Constrained above the action bar so its content is never hidden. -->
@@ -99,7 +99,7 @@
     <!-- Thin red divider line between the list and the action bar. -->
     <View
         android:id="@+id/actionBarDivider"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="1dp"
         android:background="@color/brand_red_dark"
         app:layout_constraintBottom_toTopOf="@id/actionBar"
@@ -112,7 +112,7 @@
     -->
     <LinearLayout
         android:id="@+id/actionBar"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:background="@color/near_black"
         android:gravity="center_vertical"
@@ -125,7 +125,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/onlineSearchButton"
-            style="@style/Widget.MaterialComponents.Button"
+            style="@style/Widget.Material3.Button"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginEnd="4dp"
@@ -139,7 +139,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/searchButton"
-            style="@style/Widget.MaterialComponents.Button"
+            style="@style/Widget.Material3.Button"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
@@ -156,7 +156,7 @@
     <!-- Footer brand bar -->
     <TextView
         android:id="@+id/footerBar"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:background="@color/black"
         android:gravity="center"

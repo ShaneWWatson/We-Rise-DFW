@@ -1,16 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@color/black">
+    android:layout_height="match_parent">
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/recyclerView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:padding="6dp"
         android:clipToPadding="false"
+        android:padding="6dp"
         android:scrollbars="vertical" />
 
     <TextView
@@ -18,9 +16,9 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
-        android:padding="24dp"
         android:gravity="center"
-        android:text="@string/no_results"
+        android:padding="24dp"
+        android:text="@string/prompt_tap_search"
         android:textColor="@color/light_gray"
         android:visibility="gone" />
 

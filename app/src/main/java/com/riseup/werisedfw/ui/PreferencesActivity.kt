@@ -1,6 +1,8 @@
 package com.riseup.werisedfw.ui
 
+import android.graphics.Color
 import android.os.Bundle
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -8,8 +10,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceFragmentCompat
-import com.google.android.material.appbar.MaterialToolbar
 import com.riseup.werisedfw.R
+import com.riseup.werisedfw.databinding.ActivityPreferencesBinding
 import com.riseup.werisedfw.i18n.Languages
 
 /**
@@ -22,26 +24,29 @@ import com.riseup.werisedfw.i18n.Languages
  */
 class PreferencesActivity : AppCompatActivity() {
 
+    private lateinit var binding: ActivityPreferencesBinding
+
     override fun onCreate(savedInstanceState: Bundle?) {
-	    enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_preferences)
+        binding = ActivityPreferencesBinding.inflate(layoutInflater)
+        setContentView(binding.root)
 
-	    ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.prefRoot)) { v, insets ->
-		    val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-		    v.updatePadding(
-			    left = systemBars.left,
-			    top = systemBars.top,
-			    right = systemBars.right,
-			    bottom = systemBars.bottom
-		                   )
-		    insets
-	    }
-
-        findViewById<MaterialToolbar>(R.id.prefToolbar).apply {
-            setNavigationIcon(android.R.drawable.ic_menu_revert)
-            setNavigationOnClickListener { finish() }
+        ViewCompat.setOnApplyWindowInsetsListener(binding.prefRoot) { v, insets ->
+            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.updatePadding(
+                left = systemBars.left,
+                top = systemBars.top,
+                right = systemBars.right,
+                bottom = systemBars.bottom,
+            )
+            insets
         }
+
+        binding.prefToolbar.setNavigationOnClickListener { finish() }
 
         if (savedInstanceState == null) {
             supportFragmentManager.beginTransaction()
@@ -56,8 +61,6 @@ class PreferencesActivity : AppCompatActivity() {
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             setPreferencesFromResource(R.xml.preferences, rootKey)
 
-            // The language list is populated programmatically so we don't have to
-            // ship 60-ish strings as a static XML array.
             findPreference<ListPreference>(getString(R.string.pref_language_key))?.apply {
                 entries = Languages.entries
                 entryValues = Languages.entryValues
@@ -66,4 +69,3 @@ class PreferencesActivity : AppCompatActivity() {
         }
     }
 }
-
