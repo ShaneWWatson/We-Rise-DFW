@@ -1,7 +1,8 @@
 # Default ProGuard rules.
-# Keep Room entities and OSMDroid reflection-friendly classes.
--keep class androidx.room.** { *; }
--keep class org.osmdroid.** { *; }
+# Room ships its own consumer ProGuard rules in room-runtime.
+# OSMDroid instantiates IArchiveFile implementations reflectively in ArchiveFileFactory.
+# MapView XML inflation is kept automatically by AAPT2 rules.
+-keep class * implements org.osmdroid.tileprovider.modules.IArchiveFile { <init>(); }
 -dontwarn org.osmdroid.**
 
 # General security: Remove logging code in release builds

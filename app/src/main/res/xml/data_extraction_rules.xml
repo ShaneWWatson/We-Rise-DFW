@@ -16,11 +16,13 @@
         <exclude domain="database" path="we_rise.db-journal" />
         <exclude domain="database" path="we_rise.db-wal" />
         <exclude domain="database" path="we_rise.db-shm" />
+        <exclude domain="sharedpref" path="osmdroid_prefs.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="database" path="we_rise.db" />
         <exclude domain="database" path="we_rise.db-journal" />
         <exclude domain="database" path="we_rise.db-wal" />
         <exclude domain="database" path="we_rise.db-shm" />
+        <exclude domain="sharedpref" path="osmdroid_prefs.xml" />
     </device-transfer>
 </data-extraction-rules>

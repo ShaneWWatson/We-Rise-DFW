@@ -14,4 +14,5 @@
     <exclude domain="database" path="we_rise.db-journal" />
     <exclude domain="database" path="we_rise.db-wal" />
     <exclude domain="database" path="we_rise.db-shm" />
+    <exclude domain="sharedpref" path="osmdroid_prefs.xml" />
 </full-backup-content>

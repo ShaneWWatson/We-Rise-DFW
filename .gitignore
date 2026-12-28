@@ -18,6 +18,7 @@ local.properties
 /app/release/
 /app/debug/
 output-metadata.json
+/.kotlin/
 
 # Signing keys
 *.jks

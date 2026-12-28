@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- OkHttp is intentionally pinned to 4.x for binary compatibility with com.google.mlkit:translate -->
+    <issue id="NewerVersionAvailable">
+        <ignore regexp="com\.squareup\.okhttp3:okhttp" />
+    </issue>
+    <!-- Safely ignored on API < 33; enables predictive back on Android 13+ -->
+    <issue id="UnusedAttribute">
+        <ignore regexp="enableOnBackInvokedCallback" />
+    </issue>
+</lint>
