@@ -341,30 +341,31 @@ class MainActivity : AppCompatActivity() {
 				return@launch
 			}
 
-			val radiusMiles = prefs.getInt(getString(R.string.pref_radius_key), 5)
-			val newServices = OverpassRefresher.search(
-				location.latitude,
-				location.longitude,
-				radiusMiles
-			                                          )
+			val result = OverpassRefresher.searchDfw()
+			val newServices = when (result) {
+				is com.riseup.werisedfw.online.OverpassResult.Success -> result.services
+				is com.riseup.werisedfw.online.OverpassResult.Failure -> {
+					showToast(getString(R.string.online_search_failed))
+					resetOnlineSearchButton()
+					return@launch
+				}
+			}
 
-			if (newServices.isEmpty()) {
+			// Merge with whatever's already cached, preserving seed entries.
+			val added = withContext(Dispatchers.IO) {
+				AppDatabase.get(this@MainActivity).services().mergeOnlineServices(newServices)
+			}
+
+			if (added == 0) {
 				showToast(getString(R.string.online_search_none))
 				resetOnlineSearchButton()
 				return@launch
 			}
 
-			// Merge with whatever's already cached, dedupe by id, persist.
-			withContext(Dispatchers.IO) {
-				val dao = AppDatabase.get(this@MainActivity).services()
-				val existing = dao.all()
-				val combined = (existing + newServices).distinctBy { it.id }
-				dao.replaceAll(combined)
-			}
-
-			showToast(getString(R.string.online_search_added, newServices.size))
+			showToast(getString(R.string.online_search_added, added))
 
 			// Re-run the local search pipeline so the new entries appear in the list.
+			lastUserLocation = GeoPoint(location.latitude, location.longitude)
 			doSearch(useLastLocation = true)
 			resetOnlineSearchButton()
 		}

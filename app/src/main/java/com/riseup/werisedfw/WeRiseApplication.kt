@@ -2,28 +2,29 @@ package com.riseup.werisedfw
 
 import android.app.Application
 import org.osmdroid.config.Configuration
+import java.io.File
 
 /**
  * Application entry point.
  *
- * The only setup performed here is configuring OSMDroid's user-agent (which
- * tile servers require) and pointing its caches at app-private storage. No
- * analytics SDKs, no crash reporters, and no location reads happen at startup.
+ * Configures OSMDroid using a dedicated private preferences file (excluded from
+ * backups), sets the polite app user-agent, and directs all tile caches to
+ * app-private `cacheDir` so map caches are never included in backups. No
+ * analytics SDKs or location reads are triggered by app code at startup.
  */
 class WeRiseApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        val osmPrefs = getSharedPreferences(AppConstants.OSMDROID_PREFS_NAME, MODE_PRIVATE)
+        val osmRoot = File(cacheDir, "osmdroid").apply { mkdirs() }
+        val osmTiles = File(osmRoot, "tiles").apply { mkdirs() }
         Configuration.getInstance().apply {
-            userAgentValue = USER_AGENT
-            osmdroidBasePath = filesDir
-            osmdroidTileCache = cacheDir
+            load(this@WeRiseApplication, osmPrefs)
+            // Apply after load() so persisted defaults never override our user-agent or cache paths.
+            userAgentValue = AppConstants.USER_AGENT
+            osmdroidBasePath = osmRoot
+            osmdroidTileCache = osmTiles
         }
     }
-
-    private companion object {
-        /** Identifies the app politely to tile servers without identifying the user. */
-        const val USER_AGENT = "WeRiseDFW/1.0 (We Rise DFW)"
-    }
 }
-
