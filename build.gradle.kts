@@ -32,7 +32,8 @@ buildscript {
             classpath("org.apache.httpcomponents:httpclient:4.5.14") {
                 because("Fix CVE-2020-13956 in transitive Apache HttpClient")
             }
-            classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0") {
+            // CodeQL 2.27.7 supports Kotlin up to 2.4.2x (github/codeql#23167); re-enable 2.5+ once supported.
+            classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21") {
                 because("Fix CVE-2026-53914 in transitive Kotlin Gradle plugin pulled by AGP")
             }
         }
