@@ -34,4 +34,14 @@ class AppConstantsTest {
             )
         }
     }
+
+    @Test
+    fun isConfidentialAddress_distinguishesConfidentialFromOtherPlaceholders() {
+        assertTrue(AppConstants.isConfidentialAddress("Confidential — call first"))
+        assertTrue(AppConstants.isConfidentialAddress("  confidential location"))
+        assertFalse(AppConstants.isConfidentialAddress("Address not listed — call first"))
+        assertFalse(AppConstants.isConfidentialAddress(""))
+        assertFalse(AppConstants.isConfidentialAddress("123 Main St, Dallas, TX 75201"))
+        assertFalse(AppConstants.isConfidentialAddress("Confidencial — llame primero"))
+    }
 }

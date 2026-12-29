@@ -1,5 +1,6 @@
 package com.riseup.werisedfw.util
 
+import com.riseup.werisedfw.AppConstants
 import com.riseup.werisedfw.data.Category
 import com.riseup.werisedfw.data.Service
 
@@ -7,6 +8,7 @@ import com.riseup.werisedfw.data.Service
 data class ServiceWithDistance(
     val service: Service,
     val distanceMiles: Double,
+    val isConfidential: Boolean = false,
 )
 
 /** Pure-Kotlin filtering, distance sorting, and category partitioning for provider lists. */
@@ -30,6 +32,7 @@ object ServiceFilter {
                 ServiceWithDistance(
                     service = svc,
                     distanceMiles = DistanceUtil.milesBetween(lat, lon, svc.latitude, svc.longitude),
+                    isConfidential = AppConstants.isConfidentialAddress(svc.address),
                 )
             }
             .filter { it.distanceMiles <= radiusMiles }

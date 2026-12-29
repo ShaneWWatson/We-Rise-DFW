@@ -32,6 +32,9 @@ import com.google.mlkit.nl.translate.Translator as MlKitTranslatorClient
  */
 interface Translator {
 
+    /** Prepares any required language model once before a batch. Returns `false` if unavailable. */
+    suspend fun prepare(targetLangCode: String): Boolean = true
+
     /** Translate [text] from English into [targetLangCode]. Returns the original on failure. */
     suspend fun translate(text: String, targetLangCode: String): String
 
@@ -74,17 +77,34 @@ class MlKitTranslator : Translator {
 
     override fun isConfigured(): Boolean = true
 
-    override suspend fun translate(text: String, targetLangCode: String): String {
-        if (text.isBlank() || targetLangCode.equals("en", ignoreCase = true)) return text
-
-        val targetTag = TranslateLanguage.fromLanguageTag(targetLangCode) ?: return text
-        val client = clients.getOrPut(targetTag) {
+    private fun getOrCreateClient(targetLangCode: String): MlKitTranslatorClient? {
+        val targetTag = TranslateLanguage.fromLanguageTag(targetLangCode) ?: return null
+        return clients.computeIfAbsent(targetTag) {
             val options = TranslatorOptions.Builder()
                 .setSourceLanguage(TranslateLanguage.ENGLISH)
                 .setTargetLanguage(targetTag)
                 .build()
             Translation.getClient(options)
         }
+    }
+
+    override suspend fun prepare(targetLangCode: String): Boolean {
+        if (targetLangCode.equals("en", ignoreCase = true)) return true
+        val client = getOrCreateClient(targetLangCode) ?: return false
+        return try {
+            client.downloadModelIfNeeded(DownloadConditions.Builder().build()).await()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    override suspend fun translate(text: String, targetLangCode: String): String {
+        if (text.isBlank() || targetLangCode.equals("en", ignoreCase = true)) return text
+
+        val client = getOrCreateClient(targetLangCode) ?: return text
 
         return try {
             client.downloadModelIfNeeded(DownloadConditions.Builder().build()).await()
@@ -116,28 +136,43 @@ class CachingTranslator(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
 
+    /** Prepares the upstream model once before translating a batch of services. */
+    suspend fun prepare(langCode: String): Boolean {
+        if (langCode.equals("en", ignoreCase = true) || !upstream.isConfigured()) return false
+        return upstream.prepare(langCode)
+    }
+
     /**
      * Translates user-facing fields of [service].
      *
      * Real street addresses are kept untranslated so map directions remain accurate;
      * placeholder addresses (such as confidential shelter notices) are translated.
      */
-    suspend fun translateService(service: Service, langCode: String): Service {
+    suspend fun translateService(
+        service: Service,
+        langCode: String,
+        allowUpstream: Boolean? = null,
+    ): Service {
         if (langCode.equals("en", ignoreCase = true) || !upstream.isConfigured()) return service
+        val canCallUpstream = allowUpstream ?: upstream.prepare(langCode)
         val translatedAddress = if (AppConstants.isNonNavigableAddress(service.address)) {
-            translateField(service.address, langCode)
+            translateField(service.address, langCode, allowUpstream = canCallUpstream)
         } else {
             service.address
         }
         return service.copy(
-            name = translateField(service.name, langCode),
+            name = translateField(service.name, langCode, allowUpstream = canCallUpstream),
             address = translatedAddress,
-            blurb = translateField(service.blurb, langCode),
+            blurb = translateField(service.blurb, langCode, allowUpstream = canCallUpstream),
         )
     }
 
     /** Translate a single string, hitting the cache before the upstream provider. */
-    suspend fun translateField(text: String, langCode: String): String {
+    suspend fun translateField(
+        text: String,
+        langCode: String,
+        allowUpstream: Boolean = true,
+    ): String {
         if (text.isBlank() ||
             langCode.equals("en", ignoreCase = true) ||
             !upstream.isConfigured()
@@ -146,6 +181,7 @@ class CachingTranslator(
         val key = cacheKey(langCode, text)
         val cached = withContext(ioDispatcher) { store.get(key) }
         if (cached != null) return cached
+        if (!allowUpstream) return text
 
         val translated = upstream.translate(text, langCode)
         if (translated != text) {

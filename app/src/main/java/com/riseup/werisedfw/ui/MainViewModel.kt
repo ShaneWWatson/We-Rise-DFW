@@ -72,8 +72,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _events = MutableSharedFlow<MainUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<MainUiEvent> = _events.asSharedFlow()
 
+    private val radiusKey = appContext.getString(R.string.pref_radius_key)
+    private val faithKey = appContext.getString(R.string.pref_faith_key)
+    private val languageKey = appContext.getString(R.string.pref_language_key)
+
     private var searchJob: Job? = null
     private var onlineJob: Job? = null
+    private var pendingPrefsRefresh: Boolean = false
+
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        when (key) {
+            radiusKey,
+            faithKey,
+            languageKey,
+            -> onPreferencesChanged()
+        }
+    }
 
     /** Tracks which [MainUiState.mapCenterTrigger] has already been applied to the map. */
     var lastCenteredTrigger: Int = 0
@@ -83,11 +97,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     var savedMapZoom: Double? = null
 
     init {
+        prefs.registerOnSharedPreferenceChangeListener(prefsListener)
         // Keep bundled seed rows synchronized in Room so newly added providers
         // always resolve when tapped in ServiceDetailActivity.
         viewModelScope.launch(Dispatchers.IO) {
             AppDatabase.get(appContext).services().syncSeedServices(SeedData.all())
         }
+    }
+
+    override fun onCleared() {
+        prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
     }
 
     /**
@@ -121,6 +140,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun runOnlineSearch() {
         onlineJob?.cancel()
         searchJob?.cancel()
+        pendingPrefsRefresh = false
         val launched = viewModelScope.launch(start = CoroutineStart.LAZY) {
             val myJob = coroutineContext.job
             _uiState.update { it.copy(isOnlineSearching = true) }
@@ -144,8 +164,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
 
-                _uiState.update { it.copy(userLocation = loc, isOutOfRange = false) }
-
                 val result = OverpassRefresher.searchDfw()
                 val services = when (result) {
                     is OverpassResult.Success -> result.services
@@ -164,10 +182,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _events.tryEmit(MainUiEvent.OnlineSearchNone)
                 }
 
-                performLocalSearch(useLastLocation = true, forceCenter = true)
+                performLocalSearch(useLastLocation = true, forceCenter = true, locationOverride = loc)
             } finally {
                 if (onlineJob === myJob) {
                     _uiState.update { it.copy(isOnlineSearching = false) }
+                    if (pendingPrefsRefresh) {
+                        pendingPrefsRefresh = false
+                        val state = _uiState.value
+                        if (state.hasSearched && state.userLocation != null) {
+                            runLocalSearch(useLastLocation = true, forceCenter = false)
+                        }
+                    }
                 }
             }
         }
@@ -177,15 +202,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Re-filters existing results when radius, faith-based, or language preferences change. */
     fun onPreferencesChanged() {
+        if (onlineJob?.isActive == true) {
+            pendingPrefsRefresh = true
+            return
+        }
         val state = _uiState.value
         if (state.hasSearched && state.userLocation != null) {
             runLocalSearch(useLastLocation = true, forceCenter = false)
         }
     }
 
-    private suspend fun performLocalSearch(useLastLocation: Boolean, forceCenter: Boolean) {
+    private suspend fun performLocalSearch(
+        useLastLocation: Boolean,
+        forceCenter: Boolean,
+        locationOverride: GeoPoint? = null,
+    ) {
         val existingLocation = _uiState.value.userLocation
-        val location = if (useLastLocation && existingLocation != null) {
+        val location = locationOverride ?: if (useLastLocation && existingLocation != null) {
             existingLocation
         } else {
             LocationProvider.fetchOnce(appContext)?.let { GeoPoint(it.latitude, it.longitude) }
@@ -212,8 +245,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val radiusMiles = readRadiusMiles()
-        val includeFaith = prefs.getBoolean(appContext.getString(R.string.pref_faith_key), true)
-        val langCode = prefs.getString(appContext.getString(R.string.pref_language_key), "en") ?: "en"
+        val includeFaith = prefs.getBoolean(faithKey, true)
+        val langCode = prefs.getString(languageKey, "en") ?: "en"
 
         val cachedOnline = withContext(Dispatchers.IO) {
             AppDatabase.get(appContext).services().getBySource(AppConstants.SOURCE_OVERPASS)
@@ -233,9 +266,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             filtered
         } else {
             val translator = TranslatorFactory.get(appContext)
+            val modelReady = translator.prepare(langCode)
             filtered.mapValues { (_, items) ->
                 items.map { item ->
-                    item.copy(service = translator.translateService(item.service, langCode))
+                    item.copy(
+                        service = translator.translateService(
+                            service = item.service,
+                            langCode = langCode,
+                            allowUpstream = modelReady,
+                        ),
+                    )
                 }
             }
         }
@@ -257,5 +297,5 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun readRadiusMiles(): Int =
-        prefs.getInt(appContext.getString(R.string.pref_radius_key), 5)
+        prefs.getInt(radiusKey, 5)
 }

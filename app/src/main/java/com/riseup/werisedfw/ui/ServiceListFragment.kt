@@ -58,6 +58,7 @@ class ServiceListFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        binding.recyclerView.adapter = null
         super.onDestroyView()
         _binding = null
     }

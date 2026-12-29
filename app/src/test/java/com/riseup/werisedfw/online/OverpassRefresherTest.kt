@@ -133,4 +133,16 @@ class OverpassRefresherTest {
         assertTrue(OverpassRefresher.looksFaithBased(mapOf("operator" to "Catholic Charities")))
         assertFalse(OverpassRefresher.looksFaithBased(mapOf("name" to "North Texas Food Bank")))
     }
+
+    @Test
+    fun normalizeOpeningHours_laterSegmentOverridesEarlierDay() {
+        assertEquals(
+            "MON 09:00-17:00; TUE 09:00-17:00; WED 09:00-17:00; THU 09:00-17:00; FRI 09:00-17:00; SAT 09:00-17:00; SUN CLOSED",
+            OverpassRefresher.normalizeOpeningHours("Mo-Su 09:00-17:00; Su off"),
+        )
+        assertEquals(
+            "MON 09:00-17:00; TUE 09:00-17:00; WED 10:00-14:00; THU 09:00-17:00; FRI 09:00-17:00",
+            OverpassRefresher.normalizeOpeningHours("Mo-Fr 09:00-17:00; We 10:00-14:00"),
+        )
+    }
 }

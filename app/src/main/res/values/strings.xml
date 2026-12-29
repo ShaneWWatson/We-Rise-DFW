@@ -52,7 +52,6 @@
     <string name="directions">Directions</string>
     <string name="visit_website">Visit website</string>
     <string name="language_label">Language</string>
-    <string name="language_summary">Translates service info into your chosen language. Defaults to English.</string>
     <string name="pref_language_key" translatable="false">pref_language_code</string>
 
     <string name="no_location">Could not get location</string>

@@ -1,6 +1,7 @@
 package com.riseup.werisedfw.util
 
 import java.util.Calendar
+import java.util.Locale
 import java.util.TimeZone
 
 /** Open/closed status derived from a provider's encoded opening-hours schedule. */
@@ -52,24 +53,27 @@ object HoursParser {
      * [OpenStatus.CLOSED], or [OpenStatus.UNKNOWN] at [calendar]'s wall-clock time.
      */
     fun statusAt(hoursString: String, calendar: Calendar = defaultCalendar()): OpenStatus {
-        if (hoursString.isBlank()) return OpenStatus.UNKNOWN
+        val byDay = resolveScheduleByDay(hoursString) ?: return OpenStatus.UNKNOWN
 
-        val parsedTokens = tokenize(hoursString).mapNotNull { token ->
-            val (key, ranges) = splitDayAndRanges(token) ?: return@mapNotNull null
-            if (key != "ALL" && key !in DAYS_SET) return@mapNotNull null
-            if (!isValidRanges(ranges)) return@mapNotNull null
-            key to ranges
-        }
-        if (parsedTokens.isEmpty()) return OpenStatus.UNKNOWN
-
-        val dayKey = DAYS[calendar[Calendar.DAY_OF_WEEK] - 1]
+        val todayIdx = calendar[Calendar.DAY_OF_WEEK] - 1
+        val todayKey = DAYS[todayIdx]
+        val yesterdayKey = DAYS[(todayIdx + DAYS.size - 1) % DAYS.size]
         val nowMinutes = (calendar.get(Calendar.HOUR_OF_DAY) * 60) + calendar.get(Calendar.MINUTE)
 
-        for ((key, ranges) in parsedTokens) {
-            if (!appliesToDay(key, dayKey)) continue
-            if (ranges.equals("CLOSED", ignoreCase = true)) return OpenStatus.CLOSED
-            if (anyRangeContains(ranges, nowMinutes)) return OpenStatus.OPEN
+        val todayRanges = byDay[todayKey]
+        if (todayRanges != null && !todayRanges.equals("CLOSED", ignoreCase = true) &&
+            anyRangeStartsOrMatchesToday(todayRanges, nowMinutes)
+        ) {
+            return OpenStatus.OPEN
         }
+
+        val yesterdayRanges = byDay[yesterdayKey]
+        if (yesterdayRanges != null && !yesterdayRanges.equals("CLOSED", ignoreCase = true) &&
+            anyOvernightCarryoverMatches(yesterdayRanges, nowMinutes)
+        ) {
+            return OpenStatus.OPEN
+        }
+
         return OpenStatus.CLOSED
     }
 
@@ -92,32 +96,14 @@ object HoursParser {
         unknownLabel: String = "Hours not listed — call ahead",
         closedLabel: String = "Closed",
     ): String {
-        if (hoursString.isBlank()) return unknownLabel
-
-        val byDay = mutableMapOf<String, MutableList<String>>()
-        for (token in tokenize(hoursString)) {
-            val (key, ranges) = splitDayAndRanges(token) ?: continue
-            if (key != "ALL" && key !in DAYS_SET) continue
-            if (!isValidRanges(ranges)) continue
-            val normalizedRange = if (ranges.equals("CLOSED", ignoreCase = true)) {
-                closedLabel
-            } else {
-                ranges
-            }
-            if (key == "ALL") {
-                DAYS.forEach { byDay.getOrPut(it) { mutableListOf() }.add(normalizedRange) }
-            } else {
-                byDay.getOrPut(key) { mutableListOf() }.add(normalizedRange)
-            }
-        }
-        if (byDay.isEmpty()) return unknownLabel
+        val byDay = resolveScheduleByDay(hoursString) ?: return unknownLabel
 
         return DAYS_IN_DISPLAY_ORDER.joinToString("\n") { day ->
-            val ranges = byDay[day]
-            val value = if (ranges.isNullOrEmpty()) {
+            val raw = byDay[day]
+            val value = if (raw == null || raw.equals("CLOSED", ignoreCase = true)) {
                 closedLabel
             } else {
-                ranges.joinToString(", ")
+                raw
             }
             "${DISPLAY_LABELS[day]}: $value"
         }
@@ -126,6 +112,26 @@ object HoursParser {
     // -------------------------------------------------------------------
     // Internals
     // -------------------------------------------------------------------
+
+    /**
+     * Resolves valid tokens in [hoursString] into effective per-day schedules using
+     * last-rule-wins precedence (so later day overrides replace earlier `ALL` or day rules).
+     */
+    private fun resolveScheduleByDay(hoursString: String): Map<String, String>? {
+        if (hoursString.isBlank()) return null
+        val byDay = LinkedHashMap<String, String>()
+        for (token in tokenize(hoursString)) {
+            val (key, ranges) = splitDayAndRanges(token) ?: continue
+            if (key != "ALL" && key !in DAYS_SET) continue
+            if (!isValidRanges(ranges)) continue
+            if (key == "ALL") {
+                DAYS.forEach { byDay[it] = ranges }
+            } else {
+                byDay[key] = ranges
+            }
+        }
+        return byDay.takeIf { it.isNotEmpty() }
+    }
 
     /** Splits [hoursString] on `;` and trims whitespace, discarding empty tokens. */
     private fun tokenize(hoursString: String): List<String> =
@@ -138,12 +144,8 @@ object HoursParser {
     private fun splitDayAndRanges(token: String): Pair<String, String>? {
         val parts = token.split(" ", limit = 2)
         if (parts.size < 2) return null
-        return parts[0].uppercase() to parts[1].trim()
+        return parts[0].uppercase(Locale.ROOT) to parts[1].trim()
     }
-
-    /** Returns `true` if [key] is either `"ALL"` or exactly matches [today]. */
-    private fun appliesToDay(key: String, today: String): Boolean =
-        key == "ALL" || key == today
 
     private fun isValidRanges(ranges: String): Boolean {
         if (ranges.equals("CLOSED", ignoreCase = true)) return true
@@ -152,18 +154,27 @@ object HoursParser {
     }
 
     /**
-     * Returns `true` if [nowMinutes] (minutes since midnight) falls within any
-     * of the comma-separated time ranges in [ranges]. Supports overnight spans
-     * where end time is earlier than start time (e.g. `22:00-06:00`).
+     * Returns `true` if [nowMinutes] falls within any same-day range or the pre-midnight
+     * portion of an overnight range (`end < start`) starting on the current day.
      */
-    private fun anyRangeContains(ranges: String, nowMinutes: Int): Boolean =
+    private fun anyRangeStartsOrMatchesToday(ranges: String, nowMinutes: Int): Boolean =
         ranges.split(",").any { range ->
             val (start, end) = parseRange(range) ?: return@any false
             if (end >= start) {
                 nowMinutes in start..end
             } else {
-                nowMinutes >= start || nowMinutes <= end
+                nowMinutes >= start
             }
+        }
+
+    /**
+     * Returns `true` if [nowMinutes] falls within the post-midnight carryover portion
+     * (`00:00..end`) of an overnight range (`end < start`) that started yesterday.
+     */
+    private fun anyOvernightCarryoverMatches(ranges: String, nowMinutes: Int): Boolean =
+        ranges.split(",").any { range ->
+            val (start, end) = parseRange(range) ?: return@any false
+            end < start && nowMinutes <= end
         }
 
     private fun parseRange(raw: String): Pair<Int, Int>? {

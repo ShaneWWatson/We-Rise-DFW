@@ -15,10 +15,13 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.core.net.toUri
+import androidx.core.text.htmlEncode
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
@@ -49,12 +52,14 @@ import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.overlay.CopyrightOverlay
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polygon
+import org.osmdroid.views.overlay.infowindow.InfoWindow
 
 /**
  * Main screen.
  *
- * Layout: a map fills the top half; three tabs (Food / Clothing / Shelter)
- * and a list of providers fill the bottom half. Two buttons sit above the footer:
+ * Layout: a map fills the top half (or left side in landscape); three tabs
+ * (Food / Clothing / Shelter) and a list of providers fill the remaining space.
+ * Two buttons sit above the footer:
  *  - **Search** runs the local pipeline (seed + cached online results),
  *    re-reading the user's location once.
  *  - **Find more online** queries the OpenStreetMap Overpass API over the fixed
@@ -73,38 +78,30 @@ class MainActivity : AppCompatActivity() {
 
     private val viewModel: MainViewModel by viewModels()
 
+    private var activeDialog: AlertDialog? = null
     private var pendingPermissionAction: PendingAction? = null
+    private var rationaleShownBeforeRequest: Boolean = false
     private var lastRenderedCategory: Category? = null
     private var lastRenderedResults: Map<Category, List<ServiceWithDistance>>? = null
     private var lastRenderedLocation: GeoPoint? = null
     private var lastRenderedRadiusMiles: Int = -1
     private var lastRenderedHasSearched: Boolean = false
 
-    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        when (key) {
-            getString(R.string.pref_radius_key),
-            getString(R.string.pref_faith_key),
-            getString(R.string.pref_language_key),
-            -> viewModel.onPreferencesChanged()
-        }
-    }
-
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { granted ->
         val action = pendingPermissionAction ?: PendingAction.LOCAL_SEARCH
         pendingPermissionAction = null
+        val wasPreviouslyRequested = prefs.getBoolean(PREF_LOCATION_REQUESTED, false)
+        prefs.edit { putBoolean(PREF_LOCATION_REQUESTED, true) }
         if (granted.values.any { it }) {
+            rationaleShownBeforeRequest = false
             dispatchAction(action)
         } else {
             val permanentlyDenied =
-                !ActivityCompat.shouldShowRequestPermissionRationale(
-                    this,
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                ) && !ActivityCompat.shouldShowRequestPermissionRationale(
-                    this,
-                    Manifest.permission.ACCESS_COARSE_LOCATION,
-                )
+                !shouldShowLocationRationale() &&
+                    (rationaleShownBeforeRequest || wasPreviouslyRequested)
+            rationaleShownBeforeRequest = false
             if (permanentlyDenied) {
                 showPermissionSettingsDialog()
             } else {
@@ -125,9 +122,13 @@ class MainActivity : AppCompatActivity() {
         pendingPermissionAction = savedInstanceState
             ?.getString(STATE_PENDING_ACTION)
             ?.let { name -> PendingAction.entries.find { it.name == name } }
+        rationaleShownBeforeRequest =
+            savedInstanceState?.getBoolean(STATE_RATIONALE_SHOWN, false) ?: false
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.main) { v, insets ->
-            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val systemBars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+            )
             v.updatePadding(
                 left = systemBars.left,
                 top = systemBars.top,
@@ -138,7 +139,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         prefs = PreferenceManager.getDefaultSharedPreferences(this)
-        prefs.registerOnSharedPreferenceChangeListener(prefsListener)
 
         setSupportActionBar(binding.toolbar)
         setupMap()
@@ -150,11 +150,13 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         pendingPermissionAction?.let { outState.putString(STATE_PENDING_ACTION, it.name) }
+        outState.putBoolean(STATE_RATIONALE_SHOWN, rationaleShownBeforeRequest)
     }
 
     override fun onDestroy() {
+        activeDialog?.dismiss()
+        activeDialog = null
         super.onDestroy()
-        prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
     }
 
     override fun onResume() {
@@ -233,6 +235,15 @@ class MainActivity : AppCompatActivity() {
     // Actions & permissions
     // -------------------------------------------------------------------
 
+    private fun shouldShowLocationRationale(): Boolean =
+        ActivityCompat.shouldShowRequestPermissionRationale(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        ) || ActivityCompat.shouldShowRequestPermissionRationale(
+            this,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        )
+
     private fun handleActionClick(action: PendingAction) {
         if (!LocationProvider.hasPermission(this)) {
             promptForLocationPermission(action)
@@ -250,10 +261,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun promptForLocationPermission(action: PendingAction) {
         pendingPermissionAction = action
-        MaterialAlertDialogBuilder(this)
+        activeDialog?.dismiss()
+        activeDialog = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.permission_required_title)
             .setMessage(R.string.permission_required_message)
             .setPositiveButton(R.string.grant) { _, _ ->
+                rationaleShownBeforeRequest = shouldShowLocationRationale()
                 permissionLauncher.launch(
                     arrayOf(
                         Manifest.permission.ACCESS_FINE_LOCATION,
@@ -271,7 +284,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showPermissionSettingsDialog() {
-        MaterialAlertDialogBuilder(this)
+        activeDialog?.dismiss()
+        activeDialog = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.permission_required_title)
             .setMessage(R.string.permission_permanently_denied_message)
             .setPositiveButton(R.string.permission_settings) { _, _ ->
@@ -344,6 +358,7 @@ class MainActivity : AppCompatActivity() {
         if (!overlaysChanged && !forceRecenter) return
 
         if (overlaysChanged) {
+            InfoWindow.closeAllInfoWindowsOn(binding.mapView)
             binding.mapView.overlays.removeAll { it is Marker || it is Polygon }
 
             state.userLocation?.let { userLoc ->
@@ -359,7 +374,9 @@ class MainActivity : AppCompatActivity() {
 
             if (state.hasSearched) {
                 for (entry in state.resultsByCategory[category].orEmpty()) {
-                    binding.mapView.overlays.add(buildMarker(entry.service))
+                    if (!entry.isConfidential) {
+                        binding.mapView.overlays.add(buildMarker(entry.service))
+                    }
                 }
             }
 
@@ -386,7 +403,7 @@ class MainActivity : AppCompatActivity() {
         return Marker(binding.mapView).apply {
             position = GeoPoint(svc.latitude, svc.longitude)
             title = svc.name
-            snippet = svc.address
+            snippet = svc.address.htmlEncode()
             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
             icon = ContextCompat.getDrawable(this@MainActivity, iconRes)
         }
@@ -416,5 +433,7 @@ class MainActivity : AppCompatActivity() {
     private companion object {
         const val METERS_PER_MILE = 1609.34
         const val STATE_PENDING_ACTION = "pending_permission_action"
+        const val STATE_RATIONALE_SHOWN = "rationale_shown_before_request"
+        const val PREF_LOCATION_REQUESTED = "pref_location_permission_requested"
     }
 }

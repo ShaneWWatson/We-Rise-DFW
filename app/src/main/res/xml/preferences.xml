@@ -22,7 +22,6 @@
     <ListPreference
         app:key="@string/pref_language_key"
         app:title="@string/language_label"
-        app:summary="@string/language_summary"
         app:defaultValue="en"
         app:useSimpleSummaryProvider="true" />
 

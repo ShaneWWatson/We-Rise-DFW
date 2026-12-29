@@ -4,10 +4,11 @@
     Android 12+ reads data_extraction_rules.xml instead; keep the two in sync.
 
     The Room database (we_rise.db) is excluded. Its `services` table holds the
-    results of online searches, which are centred on wherever the user was
-    standing, so a backup copy would reveal places they have been. It is only a
-    cache: the app re-seeds it from SeedData on first launch after a restore.
-    The -journal, -wal and -shm files are SQLite side files of the same database.
+    local seed/Overpass provider cache and its `translation_cache` table holds
+    cached translations; it is only a cache and re-seeds from SeedData after a
+    restore. The -journal, -wal and -shm files are SQLite side files of the
+    same database. `osmdroid_prefs.xml` holds OSMDroid tile-cache configuration
+    and is excluded for privacy hygiene.
 -->
 <full-backup-content>
     <exclude domain="database" path="we_rise.db" />

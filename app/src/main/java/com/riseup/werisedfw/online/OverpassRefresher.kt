@@ -7,6 +7,7 @@ import com.riseup.werisedfw.data.Service
 import com.riseup.werisedfw.util.UrlValidator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -17,6 +18,7 @@ import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.coroutineContext
 
 /** Reason why an Overpass API refresh did not succeed. */
@@ -132,7 +134,9 @@ object OverpassRefresher {
             setRequestProperty("User-Agent", AppConstants.USER_AGENT)
         }
         val completionHandle = coroutineContext.job.invokeOnCompletion { cause ->
-            if (cause != null) runCatching { conn.disconnect() }
+            if (cause != null) {
+                Dispatchers.IO.dispatch(EmptyCoroutineContext) { runCatching { conn.disconnect() } }
+            }
         }
         return try {
             conn.outputStream.use { os ->
@@ -149,6 +153,7 @@ object OverpassRefresher {
         } catch (e: CancellationException) {
             throw e
         } catch (_: IOException) {
+            coroutineContext.ensureActive()
             HttpOutcome.Error(OverpassFailureReason.NETWORK_ERROR)
         } catch (_: SecurityException) {
             HttpOutcome.Error(OverpassFailureReason.NETWORK_ERROR)
@@ -310,7 +315,7 @@ object OverpassRefresher {
         val segments = trimmed.split(";").map { it.trim() }.filter { it.isNotEmpty() }
         if (segments.isEmpty()) return ""
 
-        val outputTokens = mutableListOf<String>()
+        val byDay = LinkedHashMap<String, String>()
         for (segment in segments) {
             val spaceIdx = segment.indexOf(' ')
             if (spaceIdx <= 0) return ""
@@ -320,10 +325,10 @@ object OverpassRefresher {
             val days = parseOsmDays(dayPart) ?: return ""
             val formattedTimes = parseOsmTimes(timePart) ?: return ""
             for (day in days) {
-                outputTokens += "$day $formattedTimes"
+                byDay[day] = formattedTimes
             }
         }
-        return outputTokens.joinToString("; ")
+        return byDay.entries.joinToString("; ") { (day, times) -> "$day $times" }
     }
 
     private fun parseOsmDays(raw: String): List<String>? {
