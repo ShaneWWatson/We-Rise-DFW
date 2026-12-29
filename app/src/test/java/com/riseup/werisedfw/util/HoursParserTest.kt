@@ -72,4 +72,44 @@ class HoursParserTest {
         assertEquals("Hours not listed — call ahead", HoursParser.pretty(""))
         assertEquals("Hours not listed — call ahead", HoursParser.pretty("not valid"))
     }
+
+    @Test
+    fun perDayOvernightRange_evaluatesStartOnSameDayAndCarryoverNextMorning() {
+        val fridayNight = "FRI 22:00-06:00"
+        assertEquals(OpenStatus.CLOSED, HoursParser.statusAt(fridayNight, calendarAt(Calendar.FRIDAY, 3, 0)))
+        assertEquals(OpenStatus.OPEN, HoursParser.statusAt(fridayNight, calendarAt(Calendar.FRIDAY, 23, 0)))
+        assertEquals(OpenStatus.OPEN, HoursParser.statusAt(fridayNight, calendarAt(Calendar.SATURDAY, 3, 0)))
+        assertEquals(OpenStatus.OPEN, HoursParser.statusAt(fridayNight, calendarAt(Calendar.SATURDAY, 6, 0)))
+        assertEquals(OpenStatus.CLOSED, HoursParser.statusAt(fridayNight, calendarAt(Calendar.SATURDAY, 6, 1)))
+        assertEquals(OpenStatus.CLOSED, HoursParser.statusAt(fridayNight, calendarAt(Calendar.MONDAY, 3, 0)))
+
+        val monTueNights = "MON 22:00-06:00; TUE 22:00-06:00"
+        assertEquals(OpenStatus.CLOSED, HoursParser.statusAt(monTueNights, calendarAt(Calendar.MONDAY, 3, 0)))
+        assertEquals(OpenStatus.OPEN, HoursParser.statusAt(monTueNights, calendarAt(Calendar.MONDAY, 23, 0)))
+        assertEquals(OpenStatus.OPEN, HoursParser.statusAt(monTueNights, calendarAt(Calendar.TUESDAY, 3, 0)))
+        assertEquals(OpenStatus.OPEN, HoursParser.statusAt(monTueNights, calendarAt(Calendar.WEDNESDAY, 3, 0)))
+        assertEquals(OpenStatus.CLOSED, HoursParser.statusAt(monTueNights, calendarAt(Calendar.WEDNESDAY, 23, 0)))
+    }
+
+    @Test
+    fun dayOverrideRules_lastRuleWinsForStatusAndPretty() {
+        val sunClosed = "ALL 09:00-17:00; SUN CLOSED"
+        assertEquals(OpenStatus.CLOSED, HoursParser.statusAt(sunClosed, calendarAt(Calendar.SUNDAY, 10, 0)))
+        assertEquals(OpenStatus.OPEN, HoursParser.statusAt(sunClosed, calendarAt(Calendar.MONDAY, 10, 0)))
+        val sunPretty = HoursParser.pretty(sunClosed, unknownLabel = "Unknown", closedLabel = "Closed")
+        assertTrue(sunPretty.contains("Sun: Closed"))
+        assertFalse(sunPretty.contains("09:00-17:00, Closed"))
+
+        val monOverride = "MON 09:00-17:00; MON 10:00-14:00"
+        assertEquals(OpenStatus.CLOSED, HoursParser.statusAt(monOverride, calendarAt(Calendar.MONDAY, 9, 30)))
+        assertEquals(OpenStatus.OPEN, HoursParser.statusAt(monOverride, calendarAt(Calendar.MONDAY, 11, 0)))
+        val monPretty = HoursParser.pretty(monOverride, unknownLabel = "Unknown", closedLabel = "Closed")
+        assertTrue(monPretty.contains("Mon: 10:00-14:00"))
+        assertFalse(monPretty.contains("09:00-17:00"))
+
+        val overnightWithSunClosed = "ALL 22:00-06:00; SUN CLOSED"
+        assertEquals(OpenStatus.OPEN, HoursParser.statusAt(overnightWithSunClosed, calendarAt(Calendar.SUNDAY, 3, 0)))
+        assertEquals(OpenStatus.CLOSED, HoursParser.statusAt(overnightWithSunClosed, calendarAt(Calendar.SUNDAY, 23, 0)))
+        assertEquals(OpenStatus.CLOSED, HoursParser.statusAt(overnightWithSunClosed, calendarAt(Calendar.MONDAY, 3, 0)))
+    }
 }

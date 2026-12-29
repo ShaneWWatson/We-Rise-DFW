@@ -29,4 +29,14 @@ class UrlValidatorTest {
         assertNull(UrlValidator.normalizeWebUrl("https://example.org/has space"))
         assertNull(UrlValidator.normalizeWebUrl("localhost"))
     }
+
+    @Test
+    fun rejectsUserInfoAndMalformedDotHosts() {
+        assertNull(UrlValidator.normalizeWebUrl("https://ntfb.org@evil.com"))
+        assertNull(UrlValidator.normalizeWebUrl("http://user:pass@example.org"))
+        assertNull(UrlValidator.normalizeWebUrl("https://.."))
+        assertNull(UrlValidator.normalizeWebUrl("https://.com"))
+        assertNull(UrlValidator.normalizeWebUrl("https://example."))
+        assertNull(UrlValidator.normalizeWebUrl("https://a..b"))
+    }
 }

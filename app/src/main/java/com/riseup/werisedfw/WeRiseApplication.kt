@@ -20,8 +20,12 @@ class WeRiseApplication : Application() {
         val osmRoot = File(cacheDir, "osmdroid").apply { mkdirs() }
         val osmTiles = File(osmRoot, "tiles").apply { mkdirs() }
         Configuration.getInstance().apply {
+            // Apply before load() so first launch never probes external storage or creates filesDir/osmdroid.
+            userAgentValue = AppConstants.USER_AGENT
+            osmdroidBasePath = osmRoot
+            osmdroidTileCache = osmTiles
             load(this@WeRiseApplication, osmPrefs)
-            // Apply after load() so persisted defaults never override our user-agent or cache paths.
+            // Re-apply after load() so persisted values never override our user-agent or cache paths.
             userAgentValue = AppConstants.USER_AGENT
             osmdroidBasePath = osmRoot
             osmdroidTileCache = osmTiles

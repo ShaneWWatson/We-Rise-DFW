@@ -49,4 +49,27 @@ class ServiceFilterTest {
         assertEquals(listOf("near_shelter"), withoutFaith[Category.SHELTER]?.map { it.service.id })
         assertTrue(withoutFaith.containsKey(Category.CLOTHING))
     }
+
+    @Test
+    fun marksConfidentialSheltersBeforeTranslation() {
+        val confidential = makeService("conf", Category.SHELTER, 32.78, -96.80).copy(
+            address = "Confidential — call first",
+        )
+        val missing = makeService("missing", Category.SHELTER, 32.78, -96.80).copy(
+            address = "Address not listed — call first",
+        )
+        val street = makeService("street", Category.SHELTER, 32.78, -96.80)
+
+        val results = ServiceFilter.computeResults(
+            services = listOf(confidential, missing, street),
+            lat = 32.78,
+            lon = -96.80,
+            radiusMiles = 5,
+            includeFaith = true,
+        )[Category.SHELTER].orEmpty().associateBy { it.service.id }
+
+        assertTrue(results.getValue("conf").isConfidential)
+        assertTrue(!results.getValue("missing").isConfidential)
+        assertTrue(!results.getValue("street").isConfidential)
+    }
 }

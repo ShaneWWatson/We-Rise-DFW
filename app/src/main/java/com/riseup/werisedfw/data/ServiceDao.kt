@@ -27,10 +27,6 @@ interface ServiceDao {
     @Query("SELECT * FROM services WHERE id = :id")
     suspend fun getById(id: String): Service?
 
-    /** Deletes every row in the `services` table. */
-    @Query("DELETE FROM services")
-    suspend fun clear()
-
     /** Deletes every row matching the given [source] tag. */
     @Query("DELETE FROM services WHERE source = :source")
     suspend fun deleteBySource(source: String)
@@ -42,17 +38,6 @@ interface ServiceDao {
      */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(items: List<Service>)
-
-    /**
-     * Atomically replaces the entire table with [items].
-     *
-     * @param items The new complete set of services.
-     */
-    @Transaction
-    suspend fun replaceAll(items: List<Service>) {
-        clear()
-        insertAll(items)
-    }
 
     /**
      * Atomically refreshes bundled seed rows without disturbing cached online results.

@@ -29,8 +29,8 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Run unit tests, Lint, debug build, and androidTest compile
-        run: ./gradlew testDebugUnitTest lintDebug assembleDebug compileDebugAndroidTestKotlin
+      - name: Run unit tests, Lint, debug/release builds, and androidTest compile
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease compileDebugAndroidTestKotlin
 
       - name: Upload Android Lint report
         if: always()

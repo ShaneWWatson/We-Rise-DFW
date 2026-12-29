@@ -8,6 +8,8 @@ import android.location.Location
 import android.location.LocationManager
 import android.os.Build
 import android.os.CancellationSignal
+import android.os.OperationCanceledException
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -33,6 +35,7 @@ object LocationProvider {
 
     /** Cached fixes within this age are accepted without requesting an update. */
     private const val ACCEPTABLE_AGE_MS = 60_000L
+    private const val ACCEPTABLE_AGE_NS = ACCEPTABLE_AGE_MS * 1_000_000L
 
     /** Hard cap on how long we'll wait for a single update before giving up. */
     private const val SINGLE_UPDATE_TIMEOUT_MS = 15_000L
@@ -65,7 +68,7 @@ object LocationProvider {
     @SuppressLint("MissingPermission")
     suspend fun fetchOnce(context: Context): Location? {
         if (!hasPermission(context)) return null
-        val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
         val providers = enabledProviders(lm, context)
         if (providers.isEmpty()) return null
 
@@ -100,8 +103,9 @@ object LocationProvider {
     }
 
     /**
-     * Returns the freshest cached fix within [ACCEPTABLE_AGE_MS], preferring the
-     * smallest positive accuracy radius.
+     * Returns the freshest cached fix within [ACCEPTABLE_AGE_NS] using monotonic
+     * boot time so wall-clock adjustments cannot accept stale fixes, preferring
+     * the smallest positive accuracy radius.
      */
     @SuppressLint("MissingPermission")
     private fun mostRecentCachedFix(
@@ -117,10 +121,13 @@ object LocationProvider {
                 add(LocationManager.PASSIVE_PROVIDER)
             }
         }
-        val now = System.currentTimeMillis()
+        val nowNanos = SystemClock.elapsedRealtimeNanos()
         return cacheProviders.asSequence()
             .mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
-            .filter { it.time > 0 && (now - it.time) < ACCEPTABLE_AGE_MS }
+            .filter { fix ->
+                fix.elapsedRealtimeNanos > 0L &&
+                    (nowNanos - fix.elapsedRealtimeNanos) in 0L until ACCEPTABLE_AGE_NS
+            }
             .minByOrNull { fix -> if (fix.accuracy <= 0f) Float.MAX_VALUE else fix.accuracy }
     }
 
@@ -144,9 +151,19 @@ object LocationProvider {
                 signals.forEach { signal -> runCatching { signal.cancel() } }
             }
 
+            fun onProviderFailed() {
+                if (remaining.decrementAndGet() == 0 &&
+                    finished.compareAndSet(false, true) &&
+                    cont.isActive
+                ) {
+                    cont.resume(null)
+                }
+            }
+
             cont.invokeOnCancellation { cancelAll() }
 
             providers.forEachIndexed { index, provider ->
+                if (!cont.isActive || finished.get()) return@forEachIndexed
                 val signal = signals[index]
                 try {
                     LocationManagerCompat.getCurrentLocation(
@@ -160,27 +177,16 @@ object LocationProvider {
                                 cancelAll()
                                 if (cont.isActive) cont.resume(location)
                             }
-                        } else if (remaining.decrementAndGet() == 0 &&
-                            finished.compareAndSet(false, true) &&
-                            cont.isActive
-                        ) {
-                            cont.resume(null)
+                        } else {
+                            onProviderFailed()
                         }
                     }
                 } catch (_: SecurityException) {
-                    if (remaining.decrementAndGet() == 0 &&
-                        finished.compareAndSet(false, true) &&
-                        cont.isActive
-                    ) {
-                        cont.resume(null)
-                    }
+                    onProviderFailed()
                 } catch (_: IllegalArgumentException) {
-                    if (remaining.decrementAndGet() == 0 &&
-                        finished.compareAndSet(false, true) &&
-                        cont.isActive
-                    ) {
-                        cont.resume(null)
-                    }
+                    onProviderFailed()
+                } catch (_: OperationCanceledException) {
+                    onProviderFailed()
                 }
             }
         }

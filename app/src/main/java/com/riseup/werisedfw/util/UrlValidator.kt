@@ -2,6 +2,7 @@ package com.riseup.werisedfw.util
 
 import java.net.URI
 import java.net.URISyntaxException
+import java.util.Locale
 
 /** Pure-Kotlin validation and normalization for untrusted external website URLs. */
 object UrlValidator {
@@ -14,7 +15,8 @@ object UrlValidator {
      *
      * Bare hostnames (such as `"ntfb.org"`) are prefixed with `"https://"`. Any
      * explicit non-web scheme (such as `javascript:`, `file:`, `intent:`, `data:`,
-     * or `tel:`), malformed authority, whitespace, or control character returns `null`.
+     * or `tel:`), embedded userInfo, malformed authority, whitespace, or control
+     * character returns `null`.
      */
     fun normalizeWebUrl(raw: String?): String? {
         val trimmed = raw?.trim() ?: return null
@@ -22,7 +24,7 @@ object UrlValidator {
         if (trimmed.any { it.isWhitespace() || it.isISOControl() }) return null
 
         val candidate = if (SCHEME_PREFIX.containsMatchIn(trimmed)) {
-            val lower = trimmed.lowercase()
+            val lower = trimmed.lowercase(Locale.ROOT)
             when {
                 lower.startsWith("https://") -> "https://" + trimmed.substring("https://".length)
                 lower.startsWith("http://") -> "http://" + trimmed.substring("http://".length)
@@ -38,10 +40,12 @@ object UrlValidator {
             return null
         }
 
-        val scheme = uri.scheme?.lowercase() ?: return null
+        val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return null
         if (scheme !in ALLOWED_SCHEMES) return null
+        if (uri.userInfo != null) return null
         val host = uri.host ?: return null
-        if (host.isBlank() || !host.contains('.')) return null
+        val labels = host.split('.')
+        if (labels.size < 2 || labels.any { it.isEmpty() }) return null
 
         return uri.toASCIIString()
     }

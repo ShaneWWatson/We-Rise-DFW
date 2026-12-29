@@ -24,6 +24,7 @@ import com.riseup.werisedfw.databinding.ActivityServiceDetailBinding
 import com.riseup.werisedfw.i18n.TranslatorFactory
 import com.riseup.werisedfw.util.HoursParser
 import com.riseup.werisedfw.util.OpenStatus
+import com.riseup.werisedfw.util.PhoneUtil
 import com.riseup.werisedfw.util.UrlValidator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -50,7 +51,9 @@ class ServiceDetailActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.detailRoot) { v, insets ->
-            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val systemBars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+            )
             v.updatePadding(
                 left = systemBars.left,
                 top = systemBars.top,
@@ -109,6 +112,7 @@ class ServiceDetailActivity : AppCompatActivity() {
         bindAddressBlock(service, isNonNavigable)
         bindPhoneBlock(service)
         bindWebsiteBlock(service)
+        binding.detailContent.visibility = View.VISIBLE
     }
 
     private fun bindHeader(service: Service) {
@@ -157,6 +161,9 @@ class ServiceDetailActivity : AppCompatActivity() {
             binding.detailPhoneLabel.visibility = View.GONE
             return
         }
+        binding.detailPhone.visibility = View.VISIBLE
+        binding.buttonCall.visibility = View.VISIBLE
+        binding.detailPhoneLabel.visibility = View.VISIBLE
         binding.detailPhone.text = service.phone
         binding.detailPhone.setOnClickListener { dial(service.phone) }
         binding.buttonCall.setOnClickListener { dial(service.phone) }
@@ -169,6 +176,9 @@ class ServiceDetailActivity : AppCompatActivity() {
             binding.buttonWebsite.visibility = View.GONE
             return
         }
+        binding.detailWebsite.visibility = View.VISIBLE
+        binding.detailWebsiteLabel.visibility = View.VISIBLE
+        binding.buttonWebsite.visibility = View.VISIBLE
         binding.detailWebsite.text = service.website
         val click = View.OnClickListener { openUrl(service.website) }
         binding.detailWebsite.setOnClickListener(click)
@@ -180,8 +190,8 @@ class ServiceDetailActivity : AppCompatActivity() {
     // -------------------------------------------------------------------
 
     private fun dial(phone: String) {
-        val sanitized = phone.filter { it.isDigit() || it == '+' }
-        if (sanitized.none { it.isDigit() }) {
+        val sanitized = PhoneUtil.extractDialableNumber(phone)
+        if (sanitized == null) {
             Toast.makeText(this, R.string.invalid_phone_number, Toast.LENGTH_SHORT).show()
             return
         }
