@@ -18,6 +18,7 @@ import com.riseup.werisedfw.online.OverpassRefresher
 import com.riseup.werisedfw.online.OverpassResult
 import com.riseup.werisedfw.util.ServiceFilter
 import com.riseup.werisedfw.util.ServiceWithDistance
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -74,6 +75,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var searchJob: Job? = null
     private var onlineJob: Job? = null
 
+    /** Tracks which [MainUiState.mapCenterTrigger] has already been applied to the map. */
+    var lastCenteredTrigger: Int = 0
+
+    /** Transient in-memory map viewport preserved across configuration changes only. */
+    var savedMapCenter: GeoPoint? = null
+    var savedMapZoom: Double? = null
+
     init {
         // Keep bundled seed rows synchronized in Room so newly added providers
         // always resolve when tapped in ServiceDetailActivity.
@@ -90,7 +98,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun runLocalSearch(useLastLocation: Boolean, forceCenter: Boolean = !useLastLocation) {
         searchJob?.cancel()
-        val launched = viewModelScope.launch {
+        val launched = viewModelScope.launch(start = CoroutineStart.LAZY) {
             val myJob = coroutineContext.job
             _uiState.update { it.copy(isSearching = true) }
             try {
@@ -102,6 +110,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         searchJob = launched
+        launched.start()
     }
 
     /**
@@ -112,7 +121,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun runOnlineSearch() {
         onlineJob?.cancel()
         searchJob?.cancel()
-        val launched = viewModelScope.launch {
+        val launched = viewModelScope.launch(start = CoroutineStart.LAZY) {
             val myJob = coroutineContext.job
             _uiState.update { it.copy(isOnlineSearching = true) }
             try {
@@ -163,6 +172,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         onlineJob = launched
+        launched.start()
     }
 
     /** Re-filters existing results when radius, faith-based, or language preferences change. */

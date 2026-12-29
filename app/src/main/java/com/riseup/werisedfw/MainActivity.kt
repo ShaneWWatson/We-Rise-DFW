@@ -74,7 +74,6 @@ class MainActivity : AppCompatActivity() {
     private val viewModel: MainViewModel by viewModels()
 
     private var pendingPermissionAction: PendingAction? = null
-    private var lastCenteredTrigger: Int = 0
     private var lastRenderedCategory: Category? = null
     private var lastRenderedResults: Map<Category, List<ServiceWithDistance>>? = null
     private var lastRenderedLocation: GeoPoint? = null
@@ -164,6 +163,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        if (binding.mapView.width > 0 && binding.mapView.height > 0) {
+            val center = binding.mapView.mapCenter
+            viewModel.savedMapCenter = GeoPoint(center.latitude, center.longitude)
+            viewModel.savedMapZoom = binding.mapView.zoomLevelDouble
+        }
         super.onPause()
         binding.mapView.onPause()
     }
@@ -175,8 +179,10 @@ class MainActivity : AppCompatActivity() {
     private fun setupMap() {
         binding.mapView.setTileSource(TileSourceFactory.MAPNIK)
         binding.mapView.setMultiTouchControls(true)
-        binding.mapView.controller.setZoom(10.0)
-        binding.mapView.controller.setCenter(GeoPoint(DfwBounds.centerLat, DfwBounds.centerLon))
+        binding.mapView.controller.setZoom(viewModel.savedMapZoom ?: 10.0)
+        binding.mapView.controller.setCenter(
+            viewModel.savedMapCenter ?: GeoPoint(DfwBounds.centerLat, DfwBounds.centerLon),
+        )
 
         val copyrightOverlay = CopyrightOverlay(this).apply {
             setTextColor(ContextCompat.getColor(this@MainActivity, R.color.light_gray))
@@ -300,10 +306,10 @@ class MainActivity : AppCompatActivity() {
             if (state.isOnlineSearching) R.string.online_search_progress else R.string.online_search,
         )
 
-        val shouldRecenter = state.mapCenterTrigger != lastCenteredTrigger
+        val shouldRecenter = state.mapCenterTrigger != viewModel.lastCenteredTrigger
         renderMapIfChanged(state, forceRecenter = shouldRecenter)
         if (shouldRecenter) {
-            lastCenteredTrigger = state.mapCenterTrigger
+            viewModel.lastCenteredTrigger = state.mapCenterTrigger
         }
     }
 

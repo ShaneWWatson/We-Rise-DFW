@@ -86,6 +86,8 @@ class ServiceDetailActivity : AppCompatActivity() {
             return
         }
 
+        val isNonNavigable = AppConstants.isNonNavigableAddress(raw.address)
+
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
         val langCode = prefs.getString(getString(R.string.pref_language_key), "en") ?: "en"
         val service = if (langCode.equals("en", ignoreCase = true)) {
@@ -94,17 +96,17 @@ class ServiceDetailActivity : AppCompatActivity() {
             TranslatorFactory.get(this).translateService(raw, langCode)
         }
 
-        bind(service)
+        bind(service, isNonNavigable)
     }
 
     // -------------------------------------------------------------------
     // View binding
     // -------------------------------------------------------------------
 
-    private fun bind(service: Service) {
+    private fun bind(service: Service, isNonNavigable: Boolean) {
         bindHeader(service)
         bindDescription(service)
-        bindAddressBlock(service)
+        bindAddressBlock(service, isNonNavigable)
         bindPhoneBlock(service)
         bindWebsiteBlock(service)
     }
@@ -133,9 +135,9 @@ class ServiceDetailActivity : AppCompatActivity() {
         )
     }
 
-    private fun bindAddressBlock(service: Service) {
+    private fun bindAddressBlock(service: Service, isNonNavigable: Boolean) {
         binding.detailAddress.text = service.address
-        if (AppConstants.isNonNavigableAddress(service.address)) {
+        if (isNonNavigable) {
             binding.detailAddress.setTextColor(ContextCompat.getColor(this, R.color.light_gray))
             binding.detailAddress.setOnClickListener(null)
             binding.detailAddress.isClickable = false
@@ -143,9 +145,9 @@ class ServiceDetailActivity : AppCompatActivity() {
             return
         }
         binding.detailAddress.setTextColor(ContextCompat.getColor(this, R.color.brand_red_light))
-        binding.detailAddress.setOnClickListener { openMap(service) }
+        binding.detailAddress.setOnClickListener { openMap(service, isNonNavigable) }
         binding.buttonDirections.visibility = View.VISIBLE
-        binding.buttonDirections.setOnClickListener { openMap(service) }
+        binding.buttonDirections.setOnClickListener { openMap(service, isNonNavigable) }
     }
 
     private fun bindPhoneBlock(service: Service) {
@@ -203,8 +205,8 @@ class ServiceDetailActivity : AppCompatActivity() {
         }
     }
 
-    private fun openMap(service: Service) {
-        if (AppConstants.isNonNavigableAddress(service.address)) return
+    private fun openMap(service: Service, isNonNavigable: Boolean) {
+        if (isNonNavigable || AppConstants.isNonNavigableAddress(service.address)) return
         val q = Uri.encode(service.address)
         val geoUri = "geo:${service.latitude},${service.longitude}?q=$q"
         try {
