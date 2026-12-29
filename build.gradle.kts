@@ -32,7 +32,7 @@ buildscript {
             classpath("org.apache.httpcomponents:httpclient:4.5.14") {
                 because("Fix CVE-2020-13956 in transitive Apache HttpClient")
             }
-            classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21") {
+            classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0") {
                 because("Fix CVE-2026-53914 in transitive Kotlin Gradle plugin pulled by AGP")
             }
         }
