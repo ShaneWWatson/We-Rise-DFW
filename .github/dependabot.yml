@@ -9,6 +9,11 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    ignore:
+      # OkHttp is pinned to 4.x for binary compatibility with com.google.mlkit:translate
+      # (see app/lint.xml). 4.12.1 includes the same CVE-2026-111943 patch as 5.5.1.
+      - dependency-name: "com.squareup.okhttp3:okhttp"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
